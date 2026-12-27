@@ -17,7 +17,16 @@ def main():
     if (os.environ.get("BOT_TOKEN") or "").strip():
         bot = subprocess.Popen([sys.executable, "bot.py"])
     try:
-        serve(app, host=host, port=port, threads=8)
+        # За обратным прокси хостинга (Hostless/Render/Koyeb/Railway) Waitress по умолчанию
+        # вырезает X-Forwarded-* — из-за этого все клиенты выглядели как 127.0.0.1
+        # (ломались определение страны по IP и лимиты входа). Доверяем ближайшему прокси
+        # и берём последний (самый правый) хоп X-Forwarded-For.
+        serve(
+            app, host=host, port=port, threads=8,
+            trusted_proxy="*",
+            trusted_proxy_count=1,
+            trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
+        )
     finally:
         if bot and bot.poll() is None:
             bot.terminate()

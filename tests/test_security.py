@@ -165,6 +165,31 @@ class CsrfAndHelpersTest(unittest.TestCase):
         security._login_attempts[key] = [time.time() - 601] * 10
         self.assertFalse(login_rate_limited(key, limit=8, window=600))
 
+    def test_action_rate_limit(self):
+        key = "test-action-key"
+        reset_login_failures(key)
+        self.assertFalse(security.action_rate_limited(key, limit=3, window=60))
+        self.assertFalse(security.action_rate_limited(key, limit=3, window=60))
+        self.assertFalse(security.action_rate_limited(key, limit=3, window=60))
+        self.assertTrue(security.action_rate_limited(key, limit=3, window=60))
+        reset_login_failures(key)
+        self.assertFalse(security.action_rate_limited(key, limit=3, window=60))
+
+    def test_attempts_dict_is_pruned(self):
+        saved = dict(security._login_attempts)
+        try:
+            security._login_attempts.clear()
+            now = time.time()
+            for i in range(security._ATTEMPTS_MAX_KEYS + 50):
+                security._login_attempts[f"old-{i}"] = [now - 3600]
+            security._login_attempts["fresh"] = [now]
+            self.assertFalse(security.action_rate_limited("fresh-check", limit=5, window=60))
+            self.assertLessEqual(len(security._login_attempts), security._ATTEMPTS_MAX_KEYS + 2)
+            self.assertIn("fresh", security._login_attempts)
+        finally:
+            security._login_attempts.clear()
+            security._login_attempts.update(saved)
+
 
 if __name__ == "__main__":
     unittest.main()

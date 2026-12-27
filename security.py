@@ -38,7 +38,18 @@ def validate_csrf(token):
 
 
 def is_admin():
-    return bool(session.get("admin_id"))
+    admin_id = session.get("admin_id")
+    nonce = session.get("admin_nonce")
+    if not admin_id or not nonce:
+        return False
+    # Серверная проверка сессии: старые cookie перестают работать после выхода,
+    # смены пароля или нового входа администратора.
+    try:
+        import database
+        expected = str(database.get_setting("admin_session_nonce", "") or "")
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(expected) and hmac.compare_digest(str(nonce), expected)
 
 
 def safe_next_url(target):
@@ -73,11 +84,33 @@ _login_attempts = defaultdict(list)
 _login_lock = threading.Lock()
 
 
+_ATTEMPTS_MAX_KEYS = 4096
+
+
+def _prune_attempts_locked(now, window=600):
+    """Не даём словарю попыток расти бесконечно при переборе случайных логинов/IP."""
+    if len(_login_attempts) <= _ATTEMPTS_MAX_KEYS:
+        return
+    for key in list(_login_attempts.keys()):
+        fresh = [t for t in _login_attempts[key] if now - t < window]
+        if fresh:
+            _login_attempts[key] = fresh
+        else:
+            _login_attempts.pop(key, None)
+    overflow = len(_login_attempts) - _ATTEMPTS_MAX_KEYS
+    if overflow > 0:
+        for key in list(_login_attempts.keys())[:overflow]:
+            _login_attempts.pop(key, None)
+
+
 def login_rate_limited(key, limit=8, window=600):
     now = time.time()
     with _login_lock:
         attempts = [t for t in _login_attempts.get(key, []) if now - t < window]
-        _login_attempts[key] = attempts
+        if attempts:
+            _login_attempts[key] = attempts
+        else:
+            _login_attempts.pop(key, None)
         return len(attempts) >= limit
 
 
@@ -87,11 +120,26 @@ def record_login_failure(key, window=600):
         attempts = [t for t in _login_attempts.get(key, []) if now - t < window]
         attempts.append(now)
         _login_attempts[key] = attempts
+        _prune_attempts_locked(now, window)
 
 
 def reset_login_failures(key):
     with _login_lock:
         _login_attempts.pop(key, None)
+
+
+def action_rate_limited(key, limit, window):
+    """Счётчик действий (заявки, сообщения поддержки): True, если лимит уже исчерпан."""
+    now = time.time()
+    with _login_lock:
+        attempts = [t for t in _login_attempts.get(key, []) if now - t < window]
+        if len(attempts) >= limit:
+            _login_attempts[key] = attempts
+            return True
+        attempts.append(now)
+        _login_attempts[key] = attempts
+        _prune_attempts_locked(now, max(window, 600))
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +221,20 @@ def require_telegram_user():
 
 
 def client_ip():
+    remote = (request.remote_addr or "").strip()[:64]
+    # За Waitress с trusted_proxy реальный IP клиента уже в remote_addr.
+    # Если remote — публичный адрес, доверяем ему и не даём подменить IP через X-Forwarded-For.
+    try:
+        import ipaddress
+        addr = ipaddress.ip_address(remote)
+        if not (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved):
+            return remote
+    except ValueError:
+        pass
     forwarded = request.headers.get("X-Forwarded-For", "")
     if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return (request.remote_addr or "")[:64]
+        # Берём ближайший к серверу адрес (его добавляет доверенный прокси), а не присланный клиентом.
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            return parts[-1][:64]
+    return remote

@@ -369,6 +369,8 @@ def _handle_start(send_func, chat_id, tg_id, payload, photo_func=None):
         expected = database.get_admin_link_code()
         if code and expected and hmac.compare_digest(code, expected):
             database.set_setting("telegram_admin_id", str(tg_id))
+            # Ссылка одноразовая: после привязки выпускаем новый код, чтобы старая ссылка не сработала повторно.
+            database.rotate_admin_link_code()
             text = (
                 "✅ <b>Этот чат привязан как чат администратора.</b>\n\n"
                 "Сюда будут приходить новые сделки, хэши, чеки и отмены.\n"

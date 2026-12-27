@@ -422,6 +422,14 @@ class BotDeepLinkTest(BotTestCase):
         self.assertIn("al:attention:0", callbacks)
         self.assertIn("lg", callbacks)
 
+        # Ссылка одноразовая: после привязки код сменился, и старый код больше не срабатывает.
+        new_code = database.get_admin_link_code()
+        self.assertTrue(new_code)
+        self.assertNotEqual(new_code, code)
+        self.handle(self.message("/start admin_" + code, user_id=666000, chat_id=666000))
+        self.assertIn("недействителен", self.sent[-1]["text"])
+        self.assertEqual(database.get_setting("telegram_admin_id"), "555000")
+
         # Неверный код не меняет привязку.
         self.handle(self.message("/start admin_wrong-code", user_id=666000, chat_id=666000))
         self.assertIn("недействителен", self.sent[-1]["text"])

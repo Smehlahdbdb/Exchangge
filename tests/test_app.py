@@ -998,6 +998,30 @@ class AdminAuthTest(AppTestCase):
         r = self.client.get("/admin")
         self.assertEqual(r.status_code, 302)
 
+    def test_admin_logout_invalidates_old_session_cookie(self):
+        # Кража/сохранение cookie до выхода не должна давать доступ после logout.
+        self.login_admin()
+        with self.client.session_transaction() as sess:
+            stolen = dict(sess)
+        self.assertIn("admin_nonce", stolen)
+        self.post_form("/admin/logout", {})
+
+        replay = self.app.test_client()
+        with replay.session_transaction() as sess:
+            sess.update(stolen)
+        r = replay.get("/admin")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/admin/login", r.headers["Location"])
+        # И мутирующий запрос со старой сессией тоже отклоняется.
+        page = replay.get("/admin/login")
+        token = csrf_from_html(page.get_data(as_text=True))
+        r = replay.post("/admin/settings/pricing", data={
+            "csrf_token": token, "fee_percent": "1", "min_order_usd": "1", "max_order_usd": "100",
+        })
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/admin/login", r.headers["Location"])
+        self.assertEqual(runtime_settings.get_fee_percent(), config.FEE_PERCENT)
+
     def test_admin_pages_render(self):
         self.login_admin()
         for path in ("/admin", "/admin/orders", "/admin/orders?group=active", "/admin/settings", "/admin/feed", "/admin/support"):

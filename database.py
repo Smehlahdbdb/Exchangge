@@ -517,6 +517,13 @@ def get_admin_link_code(conn=None):
             conn.close()
 
 
+def rotate_admin_link_code():
+    """Выпускает новый код привязки Telegram-админа; старая ссылка перестаёт работать."""
+    code = secrets.token_urlsafe(12)
+    set_setting("admin_link_code", code)
+    return code
+
+
 def record_event(conn, order_id, status, actor, message):
     conn.execute(
         "INSERT INTO order_events (order_id, status, actor, message, created_at) VALUES (?, ?, ?, ?, ?)",

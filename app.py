@@ -4,6 +4,7 @@
 import hmac
 import json
 import logging
+import secrets
 import mimetypes
 import os
 import re
@@ -503,6 +504,13 @@ def create_app(test_config=None):
 
     @app.route("/api/orders", methods=["POST"])
     def api_create_order():
+        if not app.config.get("TESTING") and security.action_rate_limited(
+            "order:" + security.client_ip(), limit=20, window=600
+        ):
+            return api_error(orders.OrderError(
+                "Слишком много заявок за короткое время. Попробуйте через несколько минут или напишите в поддержку.",
+                "rate_limited", None, 429,
+            ))
         data = request_data()
         tg_user = security.optional_telegram_user()
         telegram_id = int(tg_user["id"]) if tg_user else None
@@ -648,6 +656,13 @@ def create_app(test_config=None):
 
     @app.route("/api/support", methods=["POST"])
     def api_support_send():
+        if not app.config.get("TESTING") and security.action_rate_limited(
+            "support:" + security.client_ip(), limit=30, window=60
+        ):
+            return api_error(orders.OrderError(
+                "Слишком много сообщений. Подождите минуту и попробуйте снова.",
+                "rate_limited", None, 429,
+            ))
         data = request_data()
         thread = _support_thread_for_request()
         try:
@@ -679,23 +694,31 @@ def create_app(test_config=None):
             return redirect(url_for("admin_dashboard"))
         next_url = security.safe_next_url(request.values.get("next"))
         if request.method == "POST":
-            key = security.client_ip()
-            if security.login_rate_limited(key):
+            ip_key = security.client_ip()
+            login = orders.clean(request.form.get("login"), 64)
+            login_key = "login:" + login.lower()[:64]
+            # По IP — 8 попыток, по логину — 20 (защита от распределённого перебора
+            # и от ложной блокировки одним злоумышленником за прокси).
+            if security.login_rate_limited(ip_key) or security.login_rate_limited(login_key, limit=20):
                 flash("Слишком много попыток входа. Подождите 10 минут.", "error")
                 return render_template("admin/login.html", next_url=next_url, login_value=""), 429
-            login = orders.clean(request.form.get("login"), 64)
             password = request.form.get("password") or ""
             with database.db_session() as conn:
                 row = conn.execute("SELECT * FROM admin_users WHERE login = ?", (login,)).fetchone()
             if row and check_password_hash(row["password_hash"], password):
-                security.reset_login_failures(key)
+                security.reset_login_failures(ip_key)
+                security.reset_login_failures(login_key)
                 session.clear()
+                nonce = secrets.token_urlsafe(24)
+                database.set_setting("admin_session_nonce", nonce)
                 session["admin_id"] = row["id"]
                 session["admin_login"] = row["login"]
+                session["admin_nonce"] = nonce
                 session.permanent = True
                 security.get_csrf_token()
                 return redirect(next_url or url_for("admin_dashboard"))
-            security.record_login_failure(key)
+            security.record_login_failure(ip_key)
+            security.record_login_failure(login_key)
             flash("Неверный логин или пароль.", "error")
             return render_template("admin/login.html", next_url=next_url, login_value=login), 401
         return render_template("admin/login.html", next_url=next_url, login_value="")
@@ -704,6 +727,8 @@ def create_app(test_config=None):
     def admin_logout():
         session.pop("admin_id", None)
         session.pop("admin_login", None)
+        session.pop("admin_nonce", None)
+        database.set_setting("admin_session_nonce", "")
         flash("Вы вышли из админ-панели.", "success")
         return redirect(url_for("admin_login"))
 
@@ -949,8 +974,7 @@ def create_app(test_config=None):
     @app.route("/admin/settings/link-code", methods=["POST"])
     @security.admin_required
     def admin_settings_link_code():
-        import secrets as _secrets
-        database.set_setting("admin_link_code", _secrets.token_urlsafe(12))
+        database.rotate_admin_link_code()
         flash("Код привязки Telegram обновлён. Старая ссылка больше не действует.", "success")
         return redirect(url_for("admin_settings") + "#telegram")
 
@@ -976,6 +1000,10 @@ def create_app(test_config=None):
                     "UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?",
                     (generate_password_hash(new), database.iso(), row["id"]),
                 )
+            # Смена пароля завершает все прежние сессии, кроме текущей.
+            nonce = secrets.token_urlsafe(24)
+            database.set_setting("admin_session_nonce", nonce)
+            session["admin_nonce"] = nonce
             flash("Пароль администратора изменён.", "success")
         return redirect(url_for("admin_settings") + "#password")
 
