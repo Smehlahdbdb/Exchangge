@@ -556,15 +556,34 @@ class LiveRatesTest(unittest.TestCase):
         self.assertEqual(result["BTC"]["via"], "CoinGecko")
         self.assertEqual(result["USDT"]["value"], Decimal("100"))
 
-        # CoinGecko упал: фиат и большинство монет добираются из fawazahmed0/currency-api
+        # CoinGecko упал: монеты добираются из fawazahmed0/currency-api, GRAM (TON) — из Coinlore
         usd = {key: Decimal(1) / Decimal(10) for key in rates.FAWAZ_CRYPTO_KEYS.values()}
-        usd.update({code.lower(): Decimal(80) for code in rates.FIAT_CODES})
-        with mock.patch("rates.requests.get", side_effect=[requests_connection_error(), FakeResponse(200, data={"usd": usd})]):
+        with mock.patch("rates.requests.get", side_effect=[
+            requests_connection_error(),
+            FakeResponse(200, data={"usd": usd}),
+            FakeResponse(200, data=[{"price_usd": "0.73"}]),
+        ]):
             result2, errors2 = rates.fetch_live_crypto(timeout=1)
         self.assertEqual(result2["BTC"]["via"], "fawazahmed0/currency-api")
         self.assertEqual(result2["BTC"]["value"], Decimal("10"))
-        self.assertNotIn("GRAM", result2)
+        self.assertEqual(result2["GRAM"]["via"], "Coinlore")
+        self.assertEqual(result2["GRAM"]["value"], Decimal("0.73"))
         self.assertTrue(errors2)
+
+    def test_legacy_cache_without_version_is_ignored(self):
+        cache = Path(tempfile.mkdtemp(prefix="shadow-cache-")) / "rates_cache.json"
+        try:
+            snap = snapshot_from_rates(FIXTURE_FIATS, FIXTURE_CRYPTO)
+            legacy = dict(snap)
+            legacy.pop("cache_version", None)
+            cache.write_text(json.dumps(legacy), encoding="utf-8")
+            svc = RateService(ttl_seconds=180, cache_path=cache)
+            self.assertIsNone(svc._load_cache())
+            # Новый формат кэша читается
+            cache.write_text(json.dumps(snap), encoding="utf-8")
+            self.assertIsNotNone(svc._load_cache())
+        finally:
+            shutil.rmtree(cache.parent, ignore_errors=True)
 
     def test_live_client_and_snapshot_label(self):
         fiat_payload = {"result": "success", "rates": {code: 70 + i for i, code in enumerate(rates.FIAT_CODES)}}

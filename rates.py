@@ -38,6 +38,9 @@ SERPAPI_URL = "https://serpapi.com/search.json"
 OPEN_ER_API_URL = "https://open.er-api.com/v6/latest/USD"
 COINGECKO_URL = "https://api.coingecko.com/api/v3/simple/price"
 FAWAZ_USD_URL = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json"
+COINLORE_TON_URL = "https://api.coinlore.net/api/ticker/?id=54683"
+# Версия формата кэша: старые снимки (например, с устаревшими котировками Google) игнорируются при старте.
+CACHE_VERSION = 3
 FAWAZ_CRYPTO_KEYS = {
     "USDT": "usdt", "BTC": "btc", "ETH": "eth", "TRX": "trx", "SOL": "sol",
     "BNB": "bnb", "XMR": "xmr", "ZEC": "zec", "LTC": "ltc",
@@ -400,6 +403,18 @@ def fetch_live_crypto(timeout=10):
                     result[asset] = {"value": Decimal(1) / per_usd, "via": "fawazahmed0/currency-api"}
         except (requests.RequestException, ValueError, RateSourceError) as exc:
             errors.append(f"fawazahmed0/currency-api: {exc}")
+    # GRAM в проекте соответствует TON (the-open-network); в fawazahmed0 его нет — добираем из Coinlore.
+    if "GRAM" not in result:
+        try:
+            resp = requests.get(COINLORE_TON_URL, timeout=timeout, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and data:
+                    value = Decimal(str(data[0].get("price_usd")))
+                    if value > 0:
+                        result["GRAM"] = {"value": value, "via": "Coinlore"}
+        except (requests.RequestException, ValueError, InvalidOperation, TypeError) as exc:
+            errors.append(f"Coinlore: {exc}")
     if not result:
         raise RateSourceError("; ".join(errors) or "Нет данных по крипте")
     return result, errors
@@ -586,6 +601,7 @@ def build_snapshot(fiat_values, crypto_values, fetched_ts=None, mode="", now_fun
         note = "Используются резервные котировки."
 
     return {
+        "cache_version": CACHE_VERSION,
         "fetched_ts": fetched_ts,
         "updated_at": database.iso(now_dt),
         "fee_percent": _plain(config.FEE_PERCENT),
@@ -868,6 +884,10 @@ class RateService:
         except (OSError, ValueError):
             return None
         if not isinstance(data, dict):
+            return None
+        # Старый кэш (без версии или от прежних источников Google/Jina) не используем:
+        # после обновления сразу подтягиваются актуальные курсы.
+        if data.get("cache_version") != CACHE_VERSION:
             return None
         if not data.get("fetched_ts") or not isinstance(data.get("fiat"), dict) or not isinstance(data.get("crypto"), dict):
             return None
