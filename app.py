@@ -135,6 +135,7 @@ def create_app(test_config=None):
             "min_usd": pricing._plain(config.MIN_ORDER_USD),
             "max_usd": pricing._plain(config.MAX_ORDER_USD),
             "max_receipt_mb": config.MAX_RECEIPT_MB,
+            "private_site": bool(app.config.get("PRIVATE_SITE")),
         }
 
     def public_config():
@@ -221,6 +222,11 @@ def create_app(test_config=None):
         if path.startswith("/order/") and path != "/order/new":
             return True
         if path.startswith("/api/orders/") and path != "/api/orders/":
+            return True
+        # HTML-страницы открываются сразу, без заглушки «Проверяем доступ»:
+        # в Telegram Web (iframe) cookie сессии может блокироваться, поэтому
+        # доступ к данным закрывается на уровне API через подписанный initData.
+        if request.method in ("GET", "HEAD") and not path.startswith("/api/"):
             return True
         return False
 

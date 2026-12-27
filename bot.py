@@ -421,6 +421,10 @@ def handle_update(update, service=None, send=None, answer=None, send_file=None, 
                     data, send_func, chat_id, tg_id, service=service, send_file=file_func,
                 )
             return True
+        # Обычным пользователям — только Mini App, без дополнительных меню в боте.
+        if not bot_admin.is_admin(tg_id, chat_id):
+            _reply(send_func, chat_id, "Всё находится в Mini App — курсы, заявки и поддержка.", start_keyboard())
+            return True
         if data == "rates":
             _reply(send_func, chat_id, rates_text(service), main_menu_keyboard(tg_id, chat_id))
         elif data == "orders":
@@ -449,6 +453,16 @@ def handle_update(update, service=None, send=None, answer=None, send_file=None, 
     if chat.get("type") != "private" and not is_admin:
         return False
     text = (message.get("text") or "").strip()
+    if not is_admin:
+        parts = text.split()
+        command = parts[0].split("@")[0].lower() if parts else ""
+        payload = parts[1] if len(parts) > 1 else ""
+        if command == "/start":
+            _handle_start(send_func, chat_id, tg_id, payload, photo_func=photo_func)
+        else:
+            # Любое сообщение/команда обычного пользователя — только приветствие и одна кнопка Mini App.
+            _reply(send_func, chat_id, welcome_text(), start_keyboard())
+        return True
     if is_admin and text and not text.startswith("/"):
         if bot_admin.handle_text(text, send_func, chat_id, tg_id):
             return True
@@ -523,20 +537,13 @@ class NotificationWorker(threading.Thread):
 # ---------------------------------------------------------------------------
 
 def setup_bot():
-    commands = [
-        {"command": "start", "description": "Запуск и меню"},
-        {"command": "rates", "description": "Актуальные курсы"},
-        {"command": "orders", "description": "Мои заявки"},
-        {"command": "help", "description": "Как проходит обмен"},
-        {"command": "admin", "description": "Админка сделок"},
-        {"command": "logs", "description": "Логи сделок и уведомлений"},
-    ]
     try:
-        api_call("setMyCommands", {"commands": commands}, timeout=15)
+        # У пользователей нет списка команд и лишних кнопок: только меню-кнопка «Открыть Mini App».
+        api_call("setMyCommands", {"commands": []}, timeout=15)
         app = webapp_url()
         if app:
             api_call("setChatMenuButton", {
-                "menu_button": {"type": "web_app", "text": "Обмен", "web_app": {"url": app}}
+                "menu_button": {"type": "web_app", "text": "Открыть Mini App", "web_app": {"url": app}}
             }, timeout=15)
             log.info("Меню-кнопка Mini App установлена: %s", app)
         else:

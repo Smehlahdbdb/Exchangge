@@ -37,6 +37,11 @@ JINA_READER_URL = "https://r.jina.ai/https://www.google.com/finance/quote/{pair}
 SERPAPI_URL = "https://serpapi.com/search.json"
 OPEN_ER_API_URL = "https://open.er-api.com/v6/latest/USD"
 COINGECKO_URL = "https://api.coingecko.com/api/v3/simple/price"
+FAWAZ_USD_URL = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json"
+FAWAZ_CRYPTO_KEYS = {
+    "USDT": "usdt", "BTC": "btc", "ETH": "eth", "TRX": "trx", "SOL": "sol",
+    "BNB": "bnb", "XMR": "xmr", "ZEC": "zec", "LTC": "ltc",
+}
 
 COINGECKO_IDS = {
     "USDT": "tether",
@@ -305,6 +310,139 @@ class GoogleFinanceClient:
         return quotes, errors, mode
 
 
+def _fetch_fawaz_usd(timeout=10):
+    resp = requests.get(FAWAZ_USD_URL, timeout=timeout, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    if resp.status_code != 200:
+        raise RateSourceError(f"fawazahmed0/currency-api: HTTP {resp.status_code}")
+    data = resp.json()
+    usd = data.get("usd") if isinstance(data, dict) else None
+    if not isinstance(usd, dict):
+        raise RateSourceError("fawazahmed0/currency-api: некорректный ответ")
+    return usd
+
+
+def fetch_live_fiat(timeout=10):
+    """Актуальный фиат: open.er-api.com (обновление раз в сутки), резерв — fawazahmed0/currency-api."""
+    result = {}
+    errors = []
+    try:
+        resp = requests.get(OPEN_ER_API_URL, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
+        if resp.status_code != 200:
+            raise RateSourceError(f"open.er-api.com: HTTP {resp.status_code}")
+        data = resp.json()
+        if data.get("result") != "success":
+            raise RateSourceError("open.er-api.com: ошибка ответа")
+        rates = data.get("rates") or {}
+        for code in FIAT_CODES:
+            try:
+                value = Decimal(str(rates[code]))
+            except (KeyError, InvalidOperation, ValueError):
+                continue
+            if value > 0:
+                result[code] = {"value": value, "via": "open.er-api.com"}
+    except (requests.RequestException, ValueError, RateSourceError) as exc:
+        errors.append(f"open.er-api.com: {exc}")
+    if len(result) < len(FIAT_CODES):
+        try:
+            usd = _fetch_fawaz_usd(timeout)
+            for code in FIAT_CODES:
+                if code in result:
+                    continue
+                try:
+                    value = Decimal(str(usd[code.lower()]))
+                except (KeyError, InvalidOperation, ValueError):
+                    continue
+                if value > 0:
+                    result[code] = {"value": value, "via": "fawazahmed0/currency-api"}
+        except (requests.RequestException, ValueError, RateSourceError) as exc:
+            errors.append(f"fawazahmed0/currency-api: {exc}")
+    if not result:
+        raise RateSourceError("; ".join(errors) or "Нет данных по фиату")
+    return result, errors
+
+
+def fetch_live_crypto(timeout=10):
+    """Актуальная крипта: CoinGecko (онлайн, обновление каждую минуту), резерв — fawazahmed0/currency-api."""
+    result = {}
+    errors = []
+    params = {"ids": ",".join(dict.fromkeys(COINGECKO_IDS.values())), "vs_currencies": "usd"}
+    try:
+        resp = requests.get(COINGECKO_URL, params=params, timeout=timeout,
+                            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        if resp.status_code != 200:
+            raise RateSourceError(f"CoinGecko: HTTP {resp.status_code}")
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise RateSourceError("CoinGecko: некорректный JSON")
+        for asset, cg_id in COINGECKO_IDS.items():
+            try:
+                value = Decimal(str(data[cg_id]["usd"]))
+            except (KeyError, TypeError, InvalidOperation, ValueError):
+                continue
+            if value > 0:
+                result[asset] = {"value": value, "via": "CoinGecko"}
+    except (requests.RequestException, ValueError, RateSourceError) as exc:
+        errors.append(f"CoinGecko: {exc}")
+    if len(result) < len(CRYPTO_CODES):
+        try:
+            usd = _fetch_fawaz_usd(timeout)
+            for asset in CRYPTO_CODES:
+                if asset in result:
+                    continue
+                key = FAWAZ_CRYPTO_KEYS.get(asset)
+                if not key:
+                    continue
+                try:
+                    per_usd = Decimal(str(usd[key]))
+                except (KeyError, InvalidOperation, ValueError):
+                    continue
+                if per_usd > 0:
+                    result[asset] = {"value": Decimal(1) / per_usd, "via": "fawazahmed0/currency-api"}
+        except (requests.RequestException, ValueError, RateSourceError) as exc:
+            errors.append(f"fawazahmed0/currency-api: {exc}")
+    if not result:
+        raise RateSourceError("; ".join(errors) or "Нет данных по крипте")
+    return result, errors
+
+
+class LiveMarketRatesClient:
+    """Основной источник актуальных курсов: open.er-api.com + CoinGecko (+ fawazahmed0 как резерв)."""
+
+    def __init__(self, timeout=10, enabled=True):
+        self.timeout = float(timeout)
+        self.enabled = bool(enabled)
+
+    def fetch_quotes(self, pairs=None):
+        if not self.enabled:
+            raise RateSourceError("Live-источник курсов отключён")
+        now = datetime.now(timezone.utc)
+        errors = {}
+        fiat_res = crypto_res = None
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="live-rates") as pool:
+            f_fiat = pool.submit(fetch_live_fiat, self.timeout)
+            f_crypto = pool.submit(fetch_live_crypto, self.timeout)
+            try:
+                fiat_res, fiat_errs = f_fiat.result()
+                for err in fiat_errs:
+                    errors["fiat"] = errors.get("fiat", "") + ("; " if "fiat" in errors else "") + err
+            except Exception as exc:  # noqa: BLE001
+                errors["fiat"] = str(exc)
+            try:
+                crypto_res, crypto_errs = f_crypto.result()
+                for err in crypto_errs:
+                    errors["crypto"] = errors.get("crypto", "") + ("; " if "crypto" in errors else "") + err
+            except Exception as exc:  # noqa: BLE001
+                errors["crypto"] = str(exc)
+        quotes = {}
+        for code, item in (fiat_res or {}).items():
+            quotes[f"USD-{code}"] = GoogleQuote(Decimal(item["value"]), now, via=item["via"])
+        for asset, item in (crypto_res or {}).items():
+            quotes[f"{asset}-USD"] = GoogleQuote(Decimal(item["value"]), now, via=item["via"])
+        if not quotes:
+            raise RateSourceError("; ".join(filter(None, errors.values())) or "Нет данных")
+        return quotes, errors, "live"
+
+
 class FallbackRatesClient:
     """Резервные источники: open.er-api.com (фиат) и CoinGecko (крипта)."""
 
@@ -369,6 +507,7 @@ class FallbackRatesClient:
 
 def _google_mode_label(mode):
     return {
+        "live": "Актуальные курсы",
         "direct": "Google Finance",
         "serpapi": "Google Finance (SerpAPI)",
         "jina": "Google Finance (Jina Reader)",
@@ -421,7 +560,18 @@ def build_snapshot(fiat_values, crypto_values, fetched_ts=None, mode="", now_fun
     crypto_other = [c for c in CRYPTO_CODES if crypto[c]["source"] != "google"]
     google_count = len(fiat_google) + len(crypto_google)
     all_google = google_count == TOTAL_RATE_ITEMS
-    if all_google:
+    fiat_live = [c for c in FIAT_CODES if fiat[c]["source"] == "live"]
+    crypto_live = [a for a in CRYPTO_CODES if crypto[a]["source"] == "live"]
+    live_count = len(fiat_live) + len(crypto_live)
+    if mode == "live":
+        all_live = live_count == TOTAL_RATE_ITEMS
+        label = "Актуальные курсы" if all_live else "Актуальные курсы + резерв"
+        note = (
+            "Фиат: open.er-api.com (резерв — fawazahmed0/currency-api). "
+            "Крипта: CoinGecko (резерв — fawazahmed0/currency-api). "
+            f"Актуальных котировок: {live_count}/{TOTAL_RATE_ITEMS}."
+        )
+    elif all_google:
         label = "Google Finance"
         note = "Все котировки получены из Google Finance."
     elif google_count > 0:
@@ -433,7 +583,7 @@ def build_snapshot(fiat_values, crypto_values, fetched_ts=None, mode="", now_fun
         )
     else:
         label = "Резервный источник"
-        note = "Google Finance временно недоступен; используются резервные котировки."
+        note = "Используются резервные котировки."
 
     return {
         "fetched_ts": fetched_ts,
@@ -454,6 +604,10 @@ def build_snapshot(fiat_values, crypto_values, fetched_ts=None, mode="", now_fun
             "crypto_other": crypto_other,
             "mode": mode,
             "google_via": _google_mode_label(mode),
+            "live_used": live_count > 0,
+            "live_count": live_count,
+            "fiat_live": fiat_live,
+            "crypto_live": crypto_live,
             "note": note,
         },
     }
@@ -476,12 +630,7 @@ class RateService:
         self.ttl_seconds = int(ttl_seconds or config.RATE_TTL_SECONDS)
         self.retry_after = int(retry_after or config.RATE_RETRY_AFTER_SECONDS)
         self.cache_path = Path(cache_path) if cache_path else Path(database.get_instance_dir()) / "rates_cache.json"
-        self.client = client or GoogleFinanceClient(
-            timeout=config.RATE_HTTP_TIMEOUT,
-            serpapi_key=config.SERPAPI_KEY,
-            direct_enabled=config.GOOGLE_DIRECT_ENABLED,
-            jina_enabled=config.GOOGLE_JINA_ENABLED,
-        )
+        self.client = client or LiveMarketRatesClient(timeout=config.RATE_HTTP_TIMEOUT)
         self.fallback = fallback_client or FallbackRatesClient(
             timeout=min(boot_timeout, config.RATE_HTTP_TIMEOUT),
             enabled=config.RATE_FALLBACK_ENABLED,
@@ -628,13 +777,16 @@ class RateService:
             except RateSourceError as exc:
                 google_errors[pair] = str(exc)
                 continue
-            item = {"value": price, "source": "google",
-                    "via": f"{_google_mode_label(mode)} ({quote.via})"}
+            if mode == "live":
+                item = {"value": price, "source": "live", "via": quote.via}
+            else:
+                item = {"value": price, "source": "google",
+                        "via": f"{_google_mode_label(mode)} ({quote.via})"}
             if pair.startswith("USD-"):
                 fiat_values[pair[4:]] = item
             elif pair.endswith("-USD"):
                 crypto_values[pair[:-4]] = item
-        if "GRAM" not in crypto_values:
+        if "GRAM" not in crypto_values and mode != "live":
             try:
                 quote = self.client.quote("TON-USD", mode if quotes else "direct")
                 price = validate_google_quote("TON-USD", quote, now_dt)
@@ -698,7 +850,8 @@ class RateService:
         snap = build_snapshot(fiat_values, crypto_values, mode=mode)
         if len(google_errors) == len(pairs):
             sample = "; ".join(f"{k}: {v}" for k, v in list(google_errors.items())[:4])
-            error_text = f"Google Finance недоступен: {sample}"
+            provider = "Актуальные курсы" if mode == "live" else "Google Finance"
+            error_text = f"{provider} недоступны: {sample}"
             if fiat_fb_error:
                 error_text += f"; {fiat_fb_error}"
             self._last_error = error_text

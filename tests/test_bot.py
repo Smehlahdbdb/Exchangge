@@ -173,10 +173,10 @@ class BotCommandsTest(BotTestCase):
         with mock.patch.object(config, "APP_NAME", "Nova Exchange"):
             self.handle(self.message("/start"))
             self.assertIn("Добро пожаловать в Nova Exchange", self.sent[-1]["text"])
-            self.handle(self.callback("rates"))
-            self.assertIn("Курсы Nova Exchange", self.sent[-1]["text"])
-            self.assertIn("Админка Nova Exchange", bot_admin.home_text())
             self.assertNotIn("SilentSink Swap", self.sent[-1]["text"])
+            self.handle(self.callback("rates"))
+            self.assertIn("Mini App", self.sent[-1]["text"])
+            self.assertIn("Админка Nova Exchange", bot_admin.home_text())
             order = self.make_sell_order()
             notice = notifications.user_status_text(order, "completed")
             self.assertIn("Заявка завершена", notice)
@@ -223,20 +223,17 @@ class BotCommandsTest(BotTestCase):
         self.assertIn("a", callbacks)
         self.assertEqual(admin_kb[0][0]["web_app"]["url"], "https://shadow.example/mini")
 
-    def test_rates_command(self):
+    def test_regular_user_gets_only_mini_app_button(self):
         with mock.patch.object(config, "APP_BASE_URL", SITE):
-            self.handle(self.message("/rates"))
-        text = self.sent[0]["text"]
-        self.assertIn("Курсы SilentSink Swap", text)
-        self.assertIn("USDT → RUB", text)
-        self.assertIn("Продать:", text)
-        self.assertIn("Купить:", text)
-        self.assertIn("Обновлено:", text)
-        self.assertIn("85,5", text)
-        self.assertNotIn("Google Finance", text)
-        self.assertNotIn("12%", text)
-        self.assertEqual(self.sent[0]["markup"],
-                         {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
+            for cmd in ("/rates", "/orders", "/help", "/admin", "/unknown", "просто текст"):
+                with self.subTest(cmd=cmd):
+                    self.sent.clear()
+                    self.handle(self.message(cmd))
+                    self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[-1]["text"])
+                    self.assertEqual(self.sent[-1]["markup"],
+                                     {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
+                    self.assertNotIn("Курсы", self.sent[-1]["text"])
+                    self.assertNotIn("Как проходит обмен", self.sent[-1]["text"])
 
     def test_rates_text_shows_actual_source(self):
         snap = rates.build_snapshot(
@@ -248,40 +245,31 @@ class BotCommandsTest(BotTestCase):
         self.assertIn("USDT → RUB", text)
         self.assertNotIn("Google Finance", text)
 
-    def test_orders_command_empty_and_filled(self):
-        with mock.patch.object(config, "APP_BASE_URL", SITE):
-            self.handle(self.message("/orders"))
-        self.assertIn("нет заявок", self.sent[0]["text"])
-        self.assertEqual(self.sent[0]["markup"],
-                         {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
+    def test_orders_helpers_still_work_for_admin_ui(self):
+        text, kb = bot.orders_text_and_keyboard(TG_ID)
+        self.assertIn("нет заявок", text)
 
         order = self.make_sell_order()
         orders.link_order_to_telegram(order["public_token"], TG_ID)
-        self.handle(self.message("/orders"))
-        text = self.sent[-1]["text"]
-        self.assertIn("Ваши последние заявки", text)
-        self.assertIn(order["order_number"], text)
-        self.assertIn("100 USDT", text)
         with mock.patch.object(config, "APP_BASE_URL", SITE):
             text2, kb = bot.orders_text_and_keyboard(TG_ID)
         self.assertIn(order["order_number"], text2)
+        self.assertIn("100 USDT", text2)
         self.assertEqual(kb["inline_keyboard"][0][0]["url"], f"{SITE}/order/{order['public_token']}")
-        # У другого пользователя заявок нет.
         text_other, _ = bot.orders_text_and_keyboard(OTHER_ID)
         self.assertIn("нет заявок", text_other)
 
     def test_help_and_unknown(self):
-        self.handle(self.message("/help"))
-        self.assertIn("Как проходит обмен", self.sent[-1]["text"])
-        self.assertIn("Продать криптовалюту", self.sent[-1]["text"])
-        self.handle(self.message("/rules"))
-        self.assertIn("Как проходит обмен", self.sent[-1]["text"])
-        self.handle(self.message("/unknown"))
-        self.assertIn("Неизвестная команда", self.sent[-1]["text"])
-        self.handle(self.message("просто текст"))
-        self.assertIn("Выберите действие", self.sent[-1]["text"])
-        self.handle(self.message("/rates@shadow_test_bot"))
-        self.assertIn("Курсы SilentSink Swap", self.sent[-1]["text"])
+        for text in ("/help", "/rules", "/unknown", "просто текст", "/rates@shadow_test_bot"):
+            with self.subTest(text=text):
+                self.sent.clear()
+                self.handle(self.message(text))
+                self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[-1]["text"])
+                kb = self.sent[-1]["markup"]
+                if kb:
+                    buttons = [btn for row in kb["inline_keyboard"] for btn in row]
+                    self.assertEqual(len(buttons), 1)
+                    self.assertTrue("web_app" in buttons[0] or "url" in buttons[0])
 
     def test_group_and_empty_updates_ignored(self):
         self.assertFalse(self.handle(self.message("/start", chat_type="group", chat_id=-100500)))
@@ -294,7 +282,7 @@ class BotCommandsTest(BotTestCase):
         upd = self.message("/help")
         upd = {"update_id": 5, "edited_message": upd["message"]}
         self.assertTrue(self.handle(upd))
-        self.assertIn("Как проходит обмен", self.sent[0]["text"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[0]["text"])
 
     def test_invalid_webapp_url_is_not_sent_to_telegram(self):
         bad_values = (
@@ -455,19 +443,16 @@ class BotDeepLinkTest(BotTestCase):
 
 
 class BotCallbackTest(BotTestCase):
-    def test_callbacks_rates_orders_help(self):
-        self.handle(self.callback("rates"))
-        self.assertEqual(self.answers, [("cb-1", "")])
-        self.assertIn("Курсы SilentSink Swap", self.sent[0]["text"])
-        self.assertEqual(self.sent[0]["chat_id"], str(TG_ID))
-
-        self.handle(self.callback("orders"))
-        self.assertIn("нет заявок", self.sent[-1]["text"])
-        self.handle(self.callback("help"))
-        self.assertIn("Как проходит обмен", self.sent[-1]["text"])
-        self.handle(self.callback("obsolete"))
-        self.assertIn("Кнопка устарела", self.sent[-1]["text"])
-        # answerCallbackQuery вызван для каждой кнопки.
+    def test_old_user_callbacks_only_offer_mini_app(self):
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            for data in ("rates", "orders", "help", "obsolete"):
+                with self.subTest(data=data):
+                    self.sent.clear()
+                    self.handle(self.callback(data))
+                    self.assertIn("Mini App", self.sent[0]["text"])
+                    self.assertEqual(self.sent[0]["chat_id"], str(TG_ID))
+                    self.assertEqual(self.sent[0]["markup"],
+                                     {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
         self.assertEqual(len(self.answers), 4)
 
     def test_callback_without_message_chat_uses_user_id(self):
@@ -476,20 +461,13 @@ class BotCallbackTest(BotTestCase):
         self.handle(upd)
         self.assertEqual(self.sent[0]["chat_id"], str(TG_ID))
 
-    def test_callback_order_button_checks_owner(self):
+    def test_callback_order_button_does_not_leak_order_to_regular_user(self):
         order = self.make_sell_order()
         token = order["public_token"]
-        # Заявка не привязана → кнопка не показывает детали.
-        self.handle(self.callback("ord:" + token))
-        self.assertIn("не найдена или привязана к другому", self.sent[-1]["text"])
         orders.link_order_to_telegram(token, TG_ID)
-        with mock.patch.object(config, "APP_BASE_URL", SITE):
-            self.handle(self.callback("ord:" + token))
-        self.assertIn(order["order_number"], self.sent[-1]["text"])
-        self.assertEqual(self.sent[-1]["markup"]["inline_keyboard"][0][0]["url"], f"{SITE}/order/{token}")
-        # Другому пользователю — отказ.
-        self.handle(self.callback("ord:" + token, user_id=OTHER_ID))
-        self.assertIn("не найдена или привязана к другому", self.sent[-1]["text"])
+        self.handle(self.callback("ord:" + token))
+        self.assertIn("Mini App", self.sent[-1]["text"])
+        self.assertNotIn(order["order_number"], self.sent[-1]["text"])
 
     def test_orders_keyboard_without_base_uses_callback(self):
         order = self.make_sell_order()
@@ -498,9 +476,6 @@ class BotCallbackTest(BotTestCase):
         self.assertIn(order["order_number"], text)
         self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "ord:" + order["public_token"])
         self.assertEqual(bot.order_keyboard(order), None)
-        # Кнопка из callback-режима открывает заявку.
-        self.handle(self.callback("ord:" + order["public_token"]))
-        self.assertIn(order["order_number"], self.sent[-1]["text"])
 
 
 class BotApiTest(BotTestCase):
@@ -589,10 +564,10 @@ class BotApiTest(BotTestCase):
             bot.setup_bot()
         methods = [c[0] for c in calls]
         self.assertEqual(methods, ["setMyCommands", "setChatMenuButton"])
-        commands = [c["command"] for c in calls[0][1]["commands"]]
-        self.assertEqual(commands, ["start", "rates", "orders", "help", "admin", "logs"])
+        self.assertEqual(calls[0][1]["commands"], [])
         menu = calls[1][1]["menu_button"]
         self.assertEqual(menu["type"], "web_app")
+        self.assertEqual(menu["text"], "Открыть Mini App")
         self.assertEqual(menu["web_app"]["url"], "https://shadow.example/mini")
 
         calls.clear()
@@ -613,7 +588,12 @@ class BotAdminTest(BotTestCase):
 
     def test_admin_denied_for_regular_user(self):
         self.handle(self.message("/admin"))
-        self.assertIn("только администратору", self.sent[-1]["text"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[-1]["text"])
+        self.assertNotIn("Админка", self.sent[-1]["text"])
+        kb = self.sent[-1]["markup"]
+        if kb:
+            self.assertEqual(len(kb["inline_keyboard"]), 1)
+            self.assertEqual(len(kb["inline_keyboard"][0]), 1)
         self.handle(self.callback("a"))
         self.assertIn("только администратору", self.sent[-1]["text"])
 

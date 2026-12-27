@@ -526,5 +526,79 @@ class RateServiceTest(unittest.TestCase):
         refresh.assert_called_once_with(force=False)
 
 
+class LiveRatesTest(unittest.TestCase):
+    def test_default_client_is_live_market(self):
+        svc = RateService(ttl_seconds=180, cache_path=Path(tempfile.gettempdir()) / "shadow-live-test-cache.json")
+        self.assertIsInstance(svc.client, rates.LiveMarketRatesClient)
+
+    def test_live_fiat_from_open_er_api(self):
+        payload = {"result": "success", "rates": {code: 10 + i for i, code in enumerate(rates.FIAT_CODES)}}
+        with mock.patch("rates.requests.get", return_value=FakeResponse(200, data=payload)) as get:
+            result, errors = rates.fetch_live_fiat(timeout=1)
+        self.assertEqual(errors, [])
+        self.assertEqual(result["RUB"]["via"], "open.er-api.com")
+        self.assertEqual(result["RUB"]["value"], Decimal("10"))
+        self.assertEqual(get.call_count, 1)
+
+    def test_live_fiat_falls_back_to_fawaz(self):
+        usd = {code.lower(): 50 + i for i, code in enumerate(rates.FIAT_CODES)}
+        with mock.patch("rates.requests.get", side_effect=[requests_connection_error(), FakeResponse(200, data={"usd": usd})]):
+            result, errors = rates.fetch_live_fiat(timeout=1)
+        self.assertEqual(result["KZT"]["via"], "fawazahmed0/currency-api")
+        self.assertEqual(result["KZT"]["value"], Decimal("51"))
+        self.assertTrue(errors)
+
+    def test_live_crypto_from_coingecko_and_fawaz_fallback(self):
+        data = {cg: {"usd": 100 + i} for i, cg in enumerate(dict.fromkeys(rates.COINGECKO_IDS.values()))}
+        with mock.patch("rates.requests.get", return_value=FakeResponse(200, data=data)):
+            result, errors = rates.fetch_live_crypto(timeout=1)
+        self.assertEqual(errors, [])
+        self.assertEqual(result["BTC"]["via"], "CoinGecko")
+        self.assertEqual(result["USDT"]["value"], Decimal("100"))
+
+        # CoinGecko упал: фиат и большинство монет добираются из fawazahmed0/currency-api
+        usd = {key: Decimal(1) / Decimal(10) for key in rates.FAWAZ_CRYPTO_KEYS.values()}
+        usd.update({code.lower(): Decimal(80) for code in rates.FIAT_CODES})
+        with mock.patch("rates.requests.get", side_effect=[requests_connection_error(), FakeResponse(200, data={"usd": usd})]):
+            result2, errors2 = rates.fetch_live_crypto(timeout=1)
+        self.assertEqual(result2["BTC"]["via"], "fawazahmed0/currency-api")
+        self.assertEqual(result2["BTC"]["value"], Decimal("10"))
+        self.assertNotIn("GRAM", result2)
+        self.assertTrue(errors2)
+
+    def test_live_client_and_snapshot_label(self):
+        fiat_payload = {"result": "success", "rates": {code: 70 + i for i, code in enumerate(rates.FIAT_CODES)}}
+        crypto_payload = {cg: {"usd": 10 + i} for i, cg in enumerate(dict.fromkeys(rates.COINGECKO_IDS.values()))}
+
+        def fake_get(url, **kwargs):
+            if "open.er-api" in url:
+                return FakeResponse(200, data=fiat_payload)
+            if "coingecko" in url:
+                return FakeResponse(200, data=crypto_payload)
+            raise AssertionError(url)
+
+        with mock.patch("rates.requests.get", side_effect=fake_get):
+            quotes, errors, mode = rates.LiveMarketRatesClient(timeout=1).fetch_quotes()
+        self.assertEqual(mode, "live")
+        self.assertEqual(errors.get("fiat", ""), "")
+        self.assertEqual(errors.get("crypto", ""), "")
+        self.assertIn("USD-RUB", quotes)
+        self.assertEqual(quotes["USD-RUB"].via, "open.er-api.com")
+        self.assertEqual(quotes["BTC-USD"].via, "CoinGecko")
+        snap = build_snapshot(
+            {code: {"value": Decimal(70 + i), "source": "live", "via": "open.er-api.com"} for i, code in enumerate(rates.FIAT_CODES)},
+            {asset: {"value": Decimal(10 + i), "source": "live", "via": "CoinGecko"} for i, asset in enumerate(rates.CRYPTO_CODES)},
+            mode="live",
+        )
+        self.assertEqual(snap["source"]["label"], "Актуальные курсы")
+        self.assertEqual(snap["source"]["live_count"], rates.TOTAL_RATE_ITEMS)
+        self.assertEqual(len(snap["source"]["fiat_live"]), len(rates.FIAT_CODES))
+
+
+def requests_connection_error():
+    import requests
+    return requests.ConnectionError("offline")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -172,8 +172,8 @@ QUOTE_TTL_MINUTES = env_int("QUOTE_TTL_MINUTES", 15, minimum=5, maximum=240)
 MIN_ORDER_USD = Decimal(env_str("MIN_ORDER_USD", "20"))
 MAX_ORDER_USD = Decimal(env_str("MAX_ORDER_USD", "50000"))
 
-RATE_TTL_SECONDS = env_int("RATE_TTL_SECONDS", 300, minimum=60, maximum=3600)
-RATE_RETRY_AFTER_SECONDS = env_int("RATE_RETRY_AFTER_SECONDS", 90, minimum=10, maximum=1800)
+RATE_TTL_SECONDS = env_int("RATE_TTL_SECONDS", 180, minimum=60, maximum=3600)
+RATE_RETRY_AFTER_SECONDS = env_int("RATE_RETRY_AFTER_SECONDS", 60, minimum=10, maximum=1800)
 RATE_HTTP_TIMEOUT = env_int("RATE_HTTP_TIMEOUT", 18, minimum=5, maximum=60)
 
 SERPAPI_KEY = env_str("SERPAPI_KEY", "")

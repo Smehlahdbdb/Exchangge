@@ -61,6 +61,17 @@
     return headers;
   }
 
+  var gateChecking = false;
+  function redirectToUnlock() {
+    if (inTelegram || gateChecking) return;
+    var p = window.location.pathname || '/';
+    if (p === '/unlock' || p === '/admin' || p.indexOf('/admin/') === 0 ||
+        (p.indexOf('/order/') === 0 && p !== '/order/new')) return;
+    gateChecking = true;
+    var next = p + (window.location.search || '') + (window.location.hash || '');
+    window.location.replace('/unlock?next=' + encodeURIComponent(next));
+  }
+
   function api(path, options) {
     options = options || {};
     var method = String(options.method || 'GET').toUpperCase();
@@ -97,11 +108,24 @@
           error.code = info.code || '';
           error.field = info.field || '';
           error.payload = data;
+          if (error.code === 'access_denied') redirectToUnlock();
           throw error;
         }
         return data || {};
       });
     });
+  }
+
+  // Закрытый сайт: в обычном браузере без пароля сразу уводим на страницу входа.
+  // В Telegram Mini App (включая Telegram Web/iframe) проверка проходит по initData без cookie.
+  if (site.private_site && !inTelegram) {
+    var _p = window.location.pathname || '/';
+    if (_p !== '/unlock' && _p !== '/admin' && _p.indexOf('/admin/') !== 0 &&
+        !(_p.indexOf('/order/') === 0 && _p !== '/order/new')) {
+      fetch('/api/rates', { headers: authHeaders({ 'Accept': 'application/json' }), credentials: 'same-origin', cache: 'no-store' })
+        .then(function (res) { if (res.status === 401) redirectToUnlock(); })
+        .catch(function () {});
+    }
   }
 
   function toast(message, type) {

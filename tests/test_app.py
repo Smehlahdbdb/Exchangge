@@ -1522,15 +1522,17 @@ class PrivateSiteTest(AppTestCase):
     def tg_headers(self, user=None):
         return {"X-Telegram-Init-Data": sign_init_data(user or TG_USER, BOT_TOKEN)}
 
-    def test_gate_blocks_pages_and_api(self):
+    def test_pages_open_without_gate_but_api_is_protected(self):
+        # HTML открывается сразу, без заглушки «Проверяем доступ» — важно для Telegram Web (iframe).
         resp = self.client.get("/")
         self.assertEqual(resp.status_code, 200)
         html = resp.get_data(as_text=True)
-        self.assertIn("Доступ к обмену открыт только", html)
-        self.assertNotIn("Обмен фиата и криптовалюты", html)
-        self.assertNotIn('name="password"', html)
-        self.assertNotIn("data-order-create", html)
+        self.assertIn("Обмен фиата и криптовалюты", html)
+        self.assertNotIn("Доступ к обмену открыт только", html)
+        self.assertNotIn("Проверяем доступ", html)
+        self.assertIn('"private_site": true', html)
 
+        # Данные и действия закрыты на уровне API до входа через Telegram initData или пароль.
         rates_resp = self.client.get("/api/rates")
         self.assertEqual(rates_resp.status_code, 401)
         self.assertEqual(rates_resp.get_json()["error"]["code"], "access_denied")
@@ -1542,9 +1544,14 @@ class PrivateSiteTest(AppTestCase):
         # Ссылки-токены на заявки остаются доступны как capability URL.
         self.assertEqual(self.client.get("/order/missing-token").status_code, 404)
         self.assertEqual(self.client.get("/api/orders/missing-token").status_code, 404)
-        # /order/new — часть закрытого приложения.
-        gated_new = self.client.get("/order/new?direction=sell&fiat=RUB")
-        self.assertIn("Доступ к обмену открыт только", gated_new.get_data(as_text=True))
+        # /unlock показывает форму входа (заглушка только по прямому адресу).
+        unlock_page = self.client.get("/unlock")
+        self.assertEqual(unlock_page.status_code, 200)
+        self.assertIn("Доступ к обмену открыт только", unlock_page.get_data(as_text=True))
+        # /order/new — страница открывается, но API создания заявки закрыт.
+        new_page = self.client.get("/order/new?direction=sell&fiat=RUB")
+        self.assertEqual(new_page.status_code, 200)
+        self.assertEqual(self.client.get("/api/rates").status_code, 401)
 
     def test_init_data_grants_access(self):
         self.assertEqual(self.client.get("/api/rates").status_code, 401)
@@ -1567,7 +1574,7 @@ class PrivateSiteTest(AppTestCase):
 
     def test_password_unlock(self):
         self.app.config["ACCESS_PASSWORD"] = "open-sesame"
-        gate = self.client.get("/").get_data(as_text=True)
+        gate = self.client.get("/unlock").get_data(as_text=True)
         self.assertIn('name="password"', gate)
         token = csrf_from_html(gate)
         wrong = self.client.post("/unlock", data={"csrf_token": token, "password": "wrong", "next": "/"})
@@ -1576,7 +1583,7 @@ class PrivateSiteTest(AppTestCase):
         self.assertEqual(self.client.get("/api/rates").status_code, 401)
 
         security.reset_login_failures("site:127.0.0.1")
-        token = csrf_from_html(self.client.get("/").get_data(as_text=True))
+        token = csrf_from_html(self.client.get("/unlock").get_data(as_text=True))
         good = self.client.post(
             "/unlock", data={"csrf_token": token, "password": "open-sesame", "next": "/terms"},
             follow_redirects=False,
