@@ -1,0 +1,178 @@
+{% extends "admin/base.html" %}
+{% block title %}Настройки{% endblock %}
+{% block heading %}Настройки{% endblock %}
+{% block subheading %}Telegram-уведомления, адреса для приёма криптовалюты, пароль администратора и диагностика курсов.{% endblock %}
+
+{% block top_actions %}
+<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_dashboard') }}">← Обзор</a>
+{% endblock %}
+
+{% block admin_content %}
+<div class="admin-grid admin-grid-settings">
+  <div class="admin-col">
+    <!-- WALLETS -->
+    <section class="admin-card" id="wallets">
+      <div class="admin-card-head">
+        <div>
+          <h2>Адреса для приёма криптовалюты</h2>
+          <p>Используются в заявках на продажу и обмен. Если адрес для пары не задан, заявка подождёт назначения вручную.</p>
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('admin_settings_wallets') }}" class="admin-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="wallet-grid">
+          {% for key, info in NETWORKS.items() %}
+          <div class="field wallet-field">
+            <label for="wallet_{{ info.asset }}_{{ info.network }}">
+              {{ info.label }}
+              <span class="wallet-net">{{ info.network }}</span>
+            </label>
+            <input id="wallet_{{ info.asset }}_{{ info.network }}" name="wallet_{{ info.asset }}_{{ info.network }}"
+                   class="mono-input" maxlength="160" value="{{ wallets.get(key, '') }}"
+                   placeholder="{% if info.network == 'TRC20' %}T…{% elif info.network in ('ERC20', 'BEP20') %}0x…{% elif info.network == 'Bitcoin' %}bc1… / 1… / 3…{% elif info.network == 'TON' %}UQ… / EQ…{% elif info.network == 'Solana' %}Solana-адрес{% elif info.network == 'Monero' %}4… / 8…{% elif info.network == 'Zcash' %}t1… / zs1…{% elif info.network == 'Litecoin' %}ltc1… / L…{% else %}Адрес{% endif %}"
+                   autocomplete="off" spellcheck="false" autocapitalize="off">
+            {% if key in missing_wallets %}<p class="field-hint text-warn">Адрес не задан — заявки по этой паре будут ждать назначения вручную.</p>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <p class="admin-hint">Форматы проверяются при сохранении для всех сетей: TRON, Ethereum, BNB Chain, Bitcoin, TON, Solana, Monero, Zcash, Litecoin. Пустое поле удаляет адрес по умолчанию.</p>
+        <button class="btn btn-primary" type="submit">Сохранить адреса <span aria-hidden="true">→</span></button>
+      </form>
+    </section>
+
+    <!-- TELEGRAM -->
+    <section class="admin-card" id="telegram">
+      <div class="admin-card-head">
+        <div>
+          <h2>Telegram-уведомления</h2>
+          <p>Сюда приходят новые заявки, отправленные клиентами хэши транзакций и подтверждения оплаты.</p>
+        </div>
+        <span class="badge {{ 'badge-lime' if admin_chat else 'badge-warn' }}">{{ 'чат привязан' if admin_chat else 'чат не задан' }}</span>
+      </div>
+
+      {% if not admin_chat %}
+      <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p>Чат администратора не настроен: уведомления не будут доставляться в Telegram. Укажите ID вручную или привяжите чат по ссылке ниже.</p></div>
+      {% endif %}
+
+      <div class="admin-form">
+        <h3>Привязать чат по ссылке</h3>
+        {% if admin_link_url %}
+        <p class="admin-hint">Откройте ссылку из аккаунта администратора (не клиента!) и нажмите «Start». Бот запомнит этот чат как чат администратора. Ссылка содержит секретный код — не пересылайте её.</p>
+        <div class="copy-field">
+          <code id="adminLink">{{ admin_link_url }}</code>
+          <button type="button" class="btn btn-outline btn-sm" data-copy-target="#adminLink">Копировать</button>
+          <a class="btn btn-primary btn-sm" href="{{ admin_link_url }}" target="_blank" rel="noopener">Открыть в Telegram ↗</a>
+        </div>
+        {% else %}
+        <p class="admin-hint">Чтобы привязка по ссылке работала, укажите <code>BOT_USERNAME</code> в <code>.env</code> и запустите <code>python bot.py</code>. Пока можно ввести числовой Telegram ID ниже.</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('admin_settings_link_code') }}" data-confirm="Сгенерировать новый код? Старая ссылка перестанет работать.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-ghost btn-sm" type="submit">Сгенерировать новую ссылку</button>
+        </form>
+      </div>
+
+      <form method="post" action="{{ url_for('admin_settings_telegram') }}" class="admin-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <h3>Или укажите Telegram ID вручную</h3>
+        <div class="field">
+          <label for="telegram_admin_id">Telegram ID администратора или чата</label>
+          <input id="telegram_admin_id" name="telegram_admin_id" class="mono-input" maxlength="32" value="{{ admin_chat }}" placeholder="Например: 123456789" inputmode="numeric" autocomplete="off">
+          <p class="field-hint">Личный ID можно узнать у @userinfobot. Для группы ID начинается с минуса. Настройка из этой формы имеет приоритет над <code>ADMIN_TELEGRAM_ID</code> в <code>.env</code>{% if env_chat %} (сейчас в .env: <code>{{ env_chat }}</code>){% endif %}. Чтобы вернуться к значению из .env, очистите поле и сохраните.</p>
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить Telegram ID</button>
+      </form>
+
+      <div class="admin-hint">
+        <strong>Как это работает:</strong> сайт и Mini App только ставят уведомления в очередь (таблица <code>notifications</code>). Отправляет их процесс <code>python bot.py</code> через Telegram Bot API. Пока бот не запущен или токен не указан, копии сообщений пишутся в <code>instance/admin_feed.jsonl</code>.
+        {% if not site.bot_username %} <strong class="text-warn">BOT_USERNAME не задан</strong> — ссылки «Привязать Telegram» и кнопка Mini App работать не будут.{% endif %}
+      </div>
+    </section>
+
+    <!-- PASSWORD -->
+    <section class="admin-card" id="password">
+      <div class="admin-card-head">
+        <div>
+          <h2>Пароль администратора</h2>
+          <p>Логин: <strong>{{ admin_login }}</strong>. Пароль хранится в виде хеша; сбросить его можно командой <code>python manage.py set-password</code>.</p>
+        </div>
+      </div>
+      {% if is_default_password %}
+      <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p><strong>Используется пароль по умолчанию.</strong> Смените его прямо сейчас — иначе любой, кто знает стандартный пароль, получит доступ к заявкам и реквизитам.</p></div>
+      {% endif %}
+      <form method="post" action="{{ url_for('admin_settings_password') }}" class="admin-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="field-grid">
+          <div class="field field-full">
+            <label for="current_password">Текущий пароль</label>
+            <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="field">
+            <label for="new_password">Новый пароль</label>
+            <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="10" required>
+            <p class="field-hint">Минимум 10 символов. Не используйте пароль от других сервисов.</p>
+          </div>
+          <div class="field">
+            <label for="new_password_confirm">Повторите новый пароль</label>
+            <input id="new_password_confirm" name="new_password_confirm" type="password" autocomplete="new-password" minlength="10" required>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Сменить пароль</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- RIGHT -->
+  <aside class="admin-col admin-col-side">
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <div><h2>Курсы и источник</h2><p>Состояние загрузчика котировок.</p></div>
+        <span class="badge {{ 'badge-lime' if source.all_google else 'badge-warn' }}">{{ source.label }}</span>
+      </div>
+      <div class="admin-kv"><span>Обновлены</span><b>{{ diag.updated_at|dt }} МСК</b></div>
+      <div class="admin-kv"><span>Режим</span><b>{{ source.google_via or diag.mode or '—' }}</b></div>
+      <div class="admin-kv"><span>Из Google Finance</span><b>{{ source.google_count }} / {{ source.total_count }}</b></div>
+      <div class="admin-kv"><span>Фоновая загрузка</span><b>{{ 'идёт' if diag.refreshing else 'нет' }}</b></div>
+
+      <div class="source-lists source-lists-compact">
+        <div>
+          <span class="source-list-title">Фиат · Google</span>
+          <div class="chip-row">{% for code in source.fiat_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Фиат · резерв</span>
+          <div class="chip-row">{% for code in source.fiat_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Крипта · Google</span>
+          <div class="chip-row">{% for code in source.crypto_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Крипта · резерв</span>
+          <div class="chip-row">{% for code in source.crypto_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+        </div>
+      </div>
+
+      {% if diag.last_error %}
+      <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p>{{ diag.last_error }}</p></div>
+      {% endif %}
+      <p class="admin-hint">{{ source.note }}</p>
+
+      <form method="post" action="{{ url_for('admin_rates_refresh') }}" data-refresh-rates data-next="{{ url_for('admin_settings') }}#rates">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ url_for('admin_settings') }}#rates">
+        <button class="btn btn-outline btn-sm btn-block" type="submit" data-loading-text="Обновляем курсы…" {{ 'disabled' if diag.refreshing }}>
+          <span aria-hidden="true">↻</span> {{ 'Обновление уже идёт…' if diag.refreshing else 'Обновить курсы сейчас' }}
+        </button>
+      </form>
+      <p class="admin-hint">Полное обновление через Google Finance занимает 30–60 секунд. Страница обновится автоматически, когда новый снимок будет готов.</p>
+    </section>
+
+    <section class="admin-card" id="rates">
+      <div class="admin-card-head"><div><h2>Курс и лимиты</h2><p>Внутренняя маржа задаётся в <code>.env</code> и уже включена в курс сервиса.</p></div></div>
+      <div class="admin-kv"><span>Маржа в курсе</span><b>{{ site.fee_percent_plain }}%</b></div>
+      <div class="admin-kv"><span>Продажа</span><b>базовый курс × 0,95</b></div>
+      <div class="admin-kv"><span>Покупка</span><b>базовый курс ÷ 0,95</b></div>
+      <div class="admin-kv"><span>Обмен криптовалют</span><b>кросс-курс × 0,95</b></div>
+      <div class="admin-kv"><span>Фиксация курса</span><b>{{ site.quote_ttl }} минут</b></div>
+      <div class="admin-kv"><span>Лимит заявки</span><b>${{ site.min_usd }} – ${{ site.max_usd }}</b></div>
+      <div class="admin-kv"><span>Максимальный чек</span><b>{{ site.max_receipt_mb }} МБ</b></div>
+      <div class="admin-kv"><span>Версия условий</span><b>v{{ site.terms_version }}</b></div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

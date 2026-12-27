@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}Обмен — ShadowEchange{% endblock %}
+{% block description %}Курс на экране. Сделка без лишних шагов. Обмен фиата и криптовалюты в ShadowEchange.{% endblock %}
+
+{% block content %}
+{% set rates = shadow_config.rates %}
+<div class="ticker" aria-label="Курсы сервиса">
+  <div class="ticker-track">
+    {% for _dup in (1, 2) %}
+      {% for fiat, info in FIATS.items() %}
+        {% set pair = rates.pairs.get('USDT', {}).get(fiat) %}
+        {% if pair %}
+        <span class="ticker-item">
+          <span class="ticker-pair">USDT / {{ fiat }}</span>
+          <span class="ticker-val">{{ pair.sell_rate|amount(fiat) }}</span>
+          <span class="ticker-badge">{{ info.name }}</span>
+        </span>
+        {% endif %}
+      {% endfor %}
+      {% for asset, fiat in POPULAR_PAIRS %}
+        {% if asset != 'USDT' %}
+          {% set pair = rates.pairs.get(asset, {}).get(fiat) %}
+          {% if pair %}
+          <span class="ticker-item">
+            <span class="ticker-pair">{{ asset }} / {{ fiat }}</span>
+            <span class="ticker-val">{{ pair.sell_rate|amount(fiat) }}</span>
+          </span>
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+      {% for src, dst in [('USDT', 'BTC'), ('USDT', 'ETH'), ('BTC', 'ETH'), ('USDT', 'SOL'), ('USDT', 'GRAM')] %}
+        {% set swap = rates.swaps.get(src, {}).get(dst) %}
+        {% if swap %}
+        <span class="ticker-item">
+          <span class="ticker-pair">{{ src }} → {{ dst }}</span>
+          <span class="ticker-val">{{ swap.swap_rate|amount(dst) }}</span>
+        </span>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+<section class="section order-create-page {{ 'is-compact' if compact else '' }}">
+  <div class="container">
+    {% if not compact %}
+    <nav class="crumbs" aria-label="Навигация">
+      <a href="{{ url_for('index') }}">Обмен</a><span>/</span><span>Реквизиты</span>
+    </nav>
+    {% endif %}
+
+    <div class="create-head reveal">
+      {% if compact %}
+      <div class="eyebrow"><span class="live-dot"></span> КУРС НА ЭКРАНЕ</div>
+      <h1>Обмен фиата и криптовалюты</h1>
+      <p class="create-slogan">Сделка без лишних шагов. Курс в заявке фиксируется на {{ site.quote_ttl }} минут.</p>
+      {% else %}
+      <div class="eyebrow"><span class="live-dot"></span> ШАГ 2</div>
+      <h1>Куда отправить</h1>
+      <p class="create-slogan">Проверьте курс, укажите реквизиты и подтвердите обмен. Контакты можно не заполнять.</p>
+      {% endif %}
+    </div>
+
+    {% set pf_dir = prefill.direction %}
+    <form class="create-grid" data-order-create data-order-step="{{ 'quote' if compact else 'submit' }}" data-endpoint="{{ url_for('api_create_order') }}" data-quote-url="{{ url_for('api_quote') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="direction" value="{{ pf_dir }}" data-direction-input>
+      <input type="hidden" name="asset" value="{{ prefill.asset }}" data-asset-input>
+      <input type="hidden" name="network" value="{{ prefill.network }}" data-network-input>
+      <input type="hidden" name="fiat" value="{{ prefill.fiat }}" data-fiat-input>
+      <input type="hidden" name="receive_asset" value="{{ prefill.receive_asset }}" data-receive-asset-input>
+      <input type="hidden" name="receive_network" value="{{ prefill.receive_network }}" data-receive-network-input>
+      {% if not compact %}
+      <input type="hidden" name="amount" value="{{ prefill.amount }}" data-amount-input>
+      {% endif %}
+
+      <div class="create-main">
+        {% if compact %}
+        <section class="panel swap-widget">
+          <div class="dir-tabs" role="tablist" aria-label="Направление обмена">
+            <button type="button" class="dir-tab {{ 'is-active' if pf_dir == 'sell' }}" data-direction-btn="sell" role="tab">Продать криптовалюту</button>
+            <button type="button" class="dir-tab {{ 'is-active' if pf_dir == 'buy' }}" data-direction-btn="buy" role="tab">Купить криптовалюту</button>
+            <button type="button" class="dir-tab {{ 'is-active' if pf_dir == 'swap' }}" data-direction-btn="swap" role="tab">Крипто-обмен</button>
+          </div>
+
+          <div class="pair-row" data-pair-row {% if pf_dir != 'swap' %}hidden{% endif %}>
+            <span class="choice-caption">Популярные пары</span>
+            <div class="pair-chips" data-pair-chips></div>
+          </div>
+
+          <div class="swap-board">
+            <div class="swap-side">
+              <div class="swap-side-head">
+                <span class="swap-label">Отдаёте</span>
+                <button type="button" class="pick-open" data-pick="send">Список валют</button>
+              </div>
+              <div class="swap-row">
+                <input id="amount" name="amount" class="swap-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="{{ prefill.amount }}" data-amount-input>
+                <button type="button" class="coin-pick" data-pick="send">
+                  <span class="asset-icon" data-pick-icon="send" style="--c: {{ CRYPTO[prefill.asset].color }}">{{ CRYPTO[prefill.asset].symbol }}</span>
+                  <span data-pick-code="send">{{ prefill.asset if pf_dir != 'buy' else (prefill.fiat or 'Валюта') }}</span>
+                </button>
+              </div>
+              <div class="net-row" data-send-net-row {% if pf_dir == 'buy' %}hidden{% endif %}>
+                {% for net in CRYPTO[prefill.asset].networks %}
+                <button type="button" class="net-chip {{ 'is-active' if net == prefill.network }}" data-net-chip="send" data-net="{{ net }}">{{ CRYPTO[prefill.asset].network_labels[net] }}</button>
+                {% endfor %}
+              </div>
+            </div>
+
+            <div class="flip-row">
+              <button type="button" class="calc-swap" data-flip-direction aria-label="Поменять местами отдаёте и получаете">⇅</button>
+              <span>Поменять местами</span>
+            </div>
+
+            <div class="swap-side swap-side-receive">
+              <div class="swap-side-head">
+                <span class="swap-label">Получаете</span>
+                <button type="button" class="pick-open" data-pick="receive">Список валют</button>
+              </div>
+              <div class="swap-row">
+                <output class="swap-amount swap-output" data-quote-receive>—</output>
+                <button type="button" class="coin-pick" data-pick="receive">
+                  {% if pf_dir == 'swap' %}
+                  <span class="asset-icon" data-pick-icon="receive" style="--c: {{ CRYPTO[prefill.receive_asset].color }}">{{ CRYPTO[prefill.receive_asset].symbol }}</span>
+                  <span data-pick-code="receive">{{ prefill.receive_asset }}</span>
+                  {% elif pf_dir == 'sell' %}
+                  <span class="asset-icon asset-icon-fiat" data-pick-icon="receive">{{ FIATS[prefill.fiat].symbol if prefill.fiat else '?' }}</span>
+                  <span data-pick-code="receive">{{ prefill.fiat or 'Валюта' }}</span>
+                  {% else %}
+                  <span class="asset-icon" data-pick-icon="receive" style="--c: {{ CRYPTO[prefill.asset].color }}">{{ CRYPTO[prefill.asset].symbol }}</span>
+                  <span data-pick-code="receive">{{ prefill.asset }}</span>
+                  {% endif %}
+                </button>
+              </div>
+              <div class="net-row" data-receive-net-row {% if pf_dir == 'sell' %}hidden{% endif %}>
+                {% set recv_asset = prefill.receive_asset if pf_dir == 'swap' else prefill.asset %}
+                {% set recv_net = prefill.receive_network if pf_dir == 'swap' else prefill.network %}
+                {% for net in CRYPTO[recv_asset].networks %}
+                <button type="button" class="net-chip {{ 'is-active' if net == recv_net }}" data-net-chip="receive" data-net="{{ net }}">{{ CRYPTO[recv_asset].network_labels[net] }}</button>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <p class="field-error" data-error-for="amount" hidden></p>
+          <p class="field-error" data-error-for="asset" hidden></p>
+          <p class="field-error" data-error-for="network" hidden></p>
+          <p class="field-error" data-error-for="fiat" hidden></p>
+          <p class="field-error" data-error-for="receive_asset" hidden></p>
+          <p class="field-error" data-error-for="receive_network" hidden></p>
+
+          <div class="quote-preview" data-quote-preview aria-live="polite">
+            <div class="quote-live">
+              <span class="quote-live-dot" aria-hidden="true"></span>
+              <span>Живой курс</span>
+              <strong class="quote-jump" data-quote-rate>—</strong>
+            </div>
+            <div class="quote-line"><span>Вы отдаёте</span><strong data-quote-send>—</strong></div>
+            <div class="quote-lock">
+              <span>В заявке курс фиксируется на {{ site.quote_ttl }} мин</span>
+              <b data-quote-lock>15:00</b>
+            </div>
+            <p class="form-error" data-quote-error hidden></p>
+          </div>
+          <p class="form-error form-error-box" data-create-error hidden></p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit" data-create-submit>
+            <span data-create-submit-label>Обменять</span>
+          </button>
+        </section>
+        {% else %}
+        <section class="panel quote-summary">
+          <div class="panel-head">
+            <div>
+              <h2>Ваш обмен</h2>
+              <p>Курс ещё обновляется. После создания заявки он зафиксируется на {{ site.quote_ttl }} минут.</p>
+            </div>
+          </div>
+          <div class="quote-preview" data-quote-preview aria-live="polite">
+            <div class="quote-live">
+              <span class="quote-live-dot" aria-hidden="true"></span>
+              <span>Живой курс</span>
+              <strong class="quote-jump" data-quote-rate>—</strong>
+            </div>
+            <div class="quote-line"><span>Вы отдаёте</span><strong data-quote-send>—</strong></div>
+            <div class="quote-line quote-line-total"><span>Вы получаете</span><strong data-quote-receive>—</strong></div>
+            <div class="quote-lock">
+              <span>В заявке курс фиксируется на {{ site.quote_ttl }} мин</span>
+              <b data-quote-lock>15:00</b>
+            </div>
+            <p class="form-error" data-quote-error hidden></p>
+          </div>
+          <a class="text-link" href="{{ url_for('index', direction=prefill.direction, asset=prefill.asset, fiat=prefill.fiat, amount=prefill.amount, network=prefill.network, receive_asset=prefill.receive_asset, receive_network=prefill.receive_network) }}">Изменить пару и сумму</a>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Контакт, если нужен ответ</h2>
+              <p>Telegram и email можно не указывать. Имя тоже необязательно.</p>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="customer_name">Ваше имя <small>необязательно</small></label>
+              <input id="customer_name" name="customer_name" autocomplete="name" maxlength="80" placeholder="Как к вам обращаться">
+              <p class="field-error" data-error-for="customer_name" hidden></p>
+            </div>
+            <div class="field">
+              <label for="contact_telegram">Telegram <small>необязательно</small></label>
+              <input id="contact_telegram" name="contact_telegram" maxlength="64" placeholder="@username" autocapitalize="off" spellcheck="false">
+              <p class="field-error" data-error-for="contact_telegram" hidden></p>
+            </div>
+            <div class="field field-full">
+              <label for="contact_email">Email <small>необязательно</small></label>
+              <input id="contact_email" name="contact_email" type="email" maxlength="160" placeholder="you@example.com" autocomplete="email" spellcheck="false">
+              <p class="field-error" data-error-for="contact_email" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" data-sell-only {% if pf_dir != 'sell' %}hidden{% endif %}>
+          <div class="panel-head"><div><h2>Куда выплатить фиат</h2><p>Укажите банк и реквизиты получателя.</p></div></div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="bank_name">Банк получателя</label>
+              <div class="select-wrap">
+                <select id="bank_name" name="bank_name" data-bank-select="bank_name" data-bank-fiat>
+                  <option value="">Выберите банк</option>
+                </select>
+              </div>
+              <p class="field-error" data-error-for="bank_name" hidden></p>
+            </div>
+            <div class="field">
+              <label for="payout_recipient">ФИО получателя</label>
+              <input id="payout_recipient" name="payout_recipient" maxlength="120" placeholder="Иванов Иван Иванович" autocomplete="name">
+              <p class="field-error" data-error-for="payout_recipient" hidden></p>
+            </div>
+            <div class="field field-full">
+              <label for="payout_details">Карта, счёт или телефон</label>
+              <input id="payout_details" name="payout_details" maxlength="200" placeholder="2202 2000 0000 0000" autocomplete="off">
+              <p class="field-error" data-error-for="payout_details" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" data-buy-only {% if pf_dir != 'buy' %}hidden{% endif %}>
+          <div class="panel-head"><div><h2>Куда получить криптовалюту</h2><p>Только адрес кошелька. Реквизиты для оплаты фиата придут в заявке.</p></div></div>
+          <div class="field">
+            <label for="payout_wallet_buy">Адрес вашего кошелька</label>
+            <input id="payout_wallet_buy" name="payout_wallet" maxlength="140" placeholder="Адрес кошелька в выбранной сети" autocomplete="off" spellcheck="false" class="mono-input" data-wallet-buy>
+            <p class="field-hint" data-wallet-hint>Проверьте сеть кошелька.</p>
+            <p class="field-error" data-error-for="payout_wallet" hidden></p>
+          </div>
+        </section>
+
+        <section class="panel" data-swap-only {% if pf_dir != 'swap' %}hidden{% endif %}>
+          <div class="panel-head"><div><h2>Куда получить криптовалюту</h2><p>Кошелёк в сети получения.</p></div></div>
+          <div class="field">
+            <label for="payout_wallet_swap">Адрес кошелька для получения</label>
+            <input id="payout_wallet_swap" maxlength="140" placeholder="Адрес в сети получения" autocomplete="off" spellcheck="false" class="mono-input" data-wallet-swap>
+            <p class="field-hint" data-swap-wallet-hint>Кошелёк должен поддерживать сеть получения.</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="checks">
+            <label class="check">
+              <input type="checkbox" name="accept_terms" value="1">
+              <span>Принимаю <a href="{{ url_for('terms') }}" target="_blank" rel="noopener">условия обмена</a> и фиксацию курса на {{ site.quote_ttl }} мин.</span>
+            </label>
+            <p class="field-error" data-error-for="accept_terms" hidden></p>
+            <label class="check">
+              <input type="checkbox" name="accept_rules" value="1">
+              <span>Принимаю <a href="{{ url_for('rules') }}" target="_blank" rel="noopener">правила обмена</a>.</span>
+            </label>
+            <p class="field-error" data-error-for="accept_rules" hidden></p>
+          </div>
+          <p class="form-error form-error-box" data-create-error hidden></p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit" data-create-submit>
+            <span data-create-submit-label>Создать заявку</span>
+          </button>
+        </section>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</section>
+
+<div class="picker-sheet" data-picker-sheet hidden>
+  <div class="picker-card" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="picker-head">
+      <strong id="pickerTitle" data-picker-title>Выберите актив</strong>
+      <button type="button" class="btn btn-ghost btn-sm" data-picker-close>Закрыть</button>
+    </div>
+    <div class="picker-search">
+      <input type="search" placeholder="Поиск по названию или коду" data-picker-search autocomplete="off">
+    </div>
+    <div class="picker-list" data-picker-list></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.__PREFILL__ = {{ prefill|tojson }};</script>
+<script src="{{ url_for('static', filename='js/order.js') }}" defer></script>
+{% endblock %}

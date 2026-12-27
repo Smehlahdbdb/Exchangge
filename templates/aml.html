@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Данные и проверки — ShadowEchange{% endblock %}
+{% block description %}Какие данные нужны для заявки в ShadowEchange.{% endblock %}
+
+{% block content %}
+<section class="section doc-page">
+  <div class="container">
+    <div class="doc-layout">
+      <aside class="doc-aside">
+        <div class="eyebrow">ДОКУМЕНТЫ</div>
+        <h1>Данные<br>и проверки</h1>
+        <nav class="doc-nav" aria-label="Документы">
+          <a href="{{ url_for('terms') }}">Условия обмена</a>
+          <a href="{{ url_for('rules') }}">Правила обмена</a>
+          <a class="is-active" href="{{ url_for('aml') }}">Данные и проверки</a>
+        </nav>
+      </aside>
+      <article class="doc-article">
+        <p class="doc-lead">Для заявки нужны реквизиты выплаты или адрес кошелька. Имя, Telegram и email можно не указывать: они нужны только если вы хотите, чтобы с вами связались.</p>
+        <h2>Что сохраняется</h2>
+        <ul>
+          <li>Параметры заявки, суммы и курс.</li>
+          <li>Контакты, реквизиты, адреса кошельков, хэши транзакций и чеки оплаты.</li>
+          <li>Переписка в чате поддержки Mini App.</li>
+        </ul>
+        <h2>Проверка операции</h2>
+        <p>Администратор сверяет сумму, сеть и поступление средств. Если данных недостаточно, заявка может быть приостановлена до уточнения.</p>
+        <p>Пользователь обязан соблюдать применимое законодательство.</p>
+      </article>
+    </div>
+  </div>
+</section>
+{% endblock %}

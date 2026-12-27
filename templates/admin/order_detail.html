@@ -1,0 +1,390 @@
+{% extends "admin/base.html" %}
+{% set st = order.status %}
+{% set d = order.direction %}
+{% set pre = ('awaiting_address', 'awaiting_requisites', 'awaiting_tx', 'awaiting_fiat_payment') %}
+{% set active = ('awaiting_address', 'awaiting_requisites', 'awaiting_tx', 'awaiting_fiat_payment', 'under_review', 'processing') %}
+
+{% block title %}Заявка {{ order.order_number }}{% endblock %}
+{% block heading %}Заявка {{ order.order_number }}{% endblock %}
+{% block subheading %}
+  {{ order.direction_info.label }} · {{ order.pair_label }} · создана {{ order.created_at|dt }} МСК
+{% endblock %}
+
+{% block top_actions %}
+<span class="status-pill status-{{ order.status_tone }}">{{ order.status_label }}</span>
+<a class="btn btn-outline btn-sm" href="{{ url_for('order_detail', token=order.public_token) }}" target="_blank" rel="noopener">Страница клиента ↗</a>
+<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_orders') }}">← Все заявки</a>
+{% endblock %}
+
+{% block admin_content %}
+{% if order.is_expired %}
+<div class="alert alert-warning">
+  <span class="alert-ico" aria-hidden="true">!</span>
+  <p><strong>Срок фиксации курса истёк.</strong> Клиент может обновить курс на странице заявки. Не подтверждайте выплату по просроченному курсу без согласования с клиентом.</p>
+</div>
+{% endif %}
+
+<div class="admin-grid admin-grid-order">
+  <!-- LEFT -->
+  <div class="admin-col">
+    <!-- Детали -->
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <div><h2>Параметры обмена</h2><p>Расчёт зафиксирован в момент создания заявки.</p></div>
+        <span class="badge {{ 'badge-lime' if d == 'sell' else 'badge-cyan' }}">{{ order.direction_info.short }}</span>
+      </div>
+      <div class="detail-grid">
+        <div class="detail-item"><span>Клиент отправляет</span><b>{{ order.amount_send|amount(order.send_code) }}</b></div>
+        <div class="detail-item"><span>Клиент получает</span><b class="text-lime">{{ order.amount_receive|amount(order.receive_code) }}</b></div>
+        <div class="detail-item"><span>Курс сервиса</span><b>1 {{ order.asset }} = {{ order.customer_rate|num(4) }} {{ order.fiat_info.symbol if d != 'swap' else order.receive_asset }}</b></div>
+        <div class="detail-item"><span>Эквивалент объёма</span><b>≈ ${{ order.usd_volume|num(2) }}</b></div>
+        <div class="detail-item"><span>Курс зафиксирован до</span><b>{{ order.quote_expires_at|dt }} МСК</b></div>
+        <div class="detail-item"><span>Обновлена</span><b>{{ order.updated_at|dt }} МСК</b></div>
+      </div>
+    </section>
+
+    <!-- Ход обмена -->
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <div><h2>Ход обмена</h2><p>Адрес, реквизиты, хэши и подтверждения по заявке.</p></div>
+      </div>
+
+      {% if d in ('sell', 'swap') %}
+      <div class="detail-block">
+        <h3>Адрес для перевода криптовалюты</h3>
+        {% if order.deposit_address %}
+        <div class="copy-field">
+          <code id="admDeposit">{{ order.deposit_address }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#admDeposit">Копировать</button>
+          {% if order.wallet_url %}<a class="btn btn-ghost btn-sm" href="{{ order.wallet_url }}" target="_blank" rel="noopener">Обозреватель ↗</a>{% endif %}
+        </div>
+        {% else %}
+        <p class="admin-muted">Адрес ещё не назначен.</p>
+        {% endif %}
+        {% if d == 'sell' %}
+        <div class="detail-grid detail-grid-tight">
+          <div class="detail-item"><span>Банк получателя</span><b>{{ order.bank_name or '—' }}</b></div>
+          <div class="detail-item"><span>ФИО получателя</span><b>{{ order.payout_recipient or '—' }}</b></div>
+          <div class="detail-item detail-item-wide">
+            <span>Реквизиты для выплаты фиата</span>
+            <div class="copy-field copy-field-sm">
+              <code id="admPayout">{{ order.payout_details or '—' }}</code>
+              {% if order.payout_details %}<button type="button" class="btn btn-ghost btn-xs" data-copy-target="#admPayout">Копировать</button>{% endif %}
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <div class="detail-grid detail-grid-tight">
+          <div class="detail-item detail-item-wide">
+            <span>Кошелёк клиента для получения {{ order.receive_asset }} · {{ order.receive_network }}</span>
+            <div class="copy-field copy-field-sm">
+              <code id="admSwapWallet">{{ order.payout_wallet or '—' }}</code>
+              {% if order.payout_wallet %}<button type="button" class="btn btn-ghost btn-xs" data-copy-target="#admSwapWallet">Копировать</button>{% endif %}
+            </div>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+      <div class="detail-block">
+        <h3>Транзакция клиента</h3>
+        {% if order.tx_hash %}
+        <div class="copy-field">
+          <code id="admTx">{{ order.tx_hash }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#admTx">Копировать</button>
+          {% if order.tx_url %}<a class="btn btn-primary btn-sm" href="{{ order.tx_url }}" target="_blank" rel="noopener">Проверить в обозревателе ↗</a>{% endif %}
+        </div>
+        <p class="admin-muted">Отправлен клиентом: {{ order.tx_submitted_at|dt }} МСК. Сверьте сумму, сеть и получателя.</p>
+        {% else %}
+        <p class="admin-muted">Клиент ещё не отправил хэш транзакции.</p>
+        {% endif %}
+      </div>
+      {% if order.payout_reference %}
+      <div class="detail-block">
+        <h3>Выплата фиата</h3>
+        <div class="copy-field">
+          <code id="admPayoutRef">{{ order.payout_reference }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#admPayoutRef">Копировать</button>
+        </div>
+      </div>
+      {% endif %}
+
+      {% else %}
+      <div class="detail-block">
+        <h3>Кошелёк клиента для получения {{ order.asset }}</h3>
+        <div class="copy-field">
+          <code id="admWallet">{{ order.payout_wallet }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#admWallet">Копировать</button>
+          {% if order.wallet_url %}<a class="btn btn-ghost btn-sm" href="{{ order.wallet_url }}" target="_blank" rel="noopener">Обозреватель ↗</a>{% endif %}
+        </div>
+        <div class="detail-grid detail-grid-tight">
+          <div class="detail-item"><span>Плательщик</span><b>{{ order.payer_name or '—' }}</b></div>
+          <div class="detail-item"><span>Банк плательщика</span><b>{{ order.payer_bank or '—' }}</b></div>
+        </div>
+      </div>
+      <div class="detail-block">
+        <h3>Реквизиты для оплаты фиата</h3>
+        {% if order.payment_details %}
+        <div class="detail-grid detail-grid-tight">
+          <div class="detail-item"><span>Сумма к оплате</span><b>{{ (order.payment_amount or order.amount_send)|amount(order.fiat, trim=false) }}</b></div>
+          <div class="detail-item"><span>Банк</span><b>{{ order.payment_bank or '—' }}</b></div>
+          <div class="detail-item"><span>Получатель</span><b>{{ order.payment_recipient or '—' }}</b></div>
+          {% if order.payment_note %}<div class="detail-item"><span>Комментарий</span><b>{{ order.payment_note }}</b></div>{% endif %}
+          <div class="detail-item detail-item-wide">
+            <span>Реквизиты</span>
+            <div class="copy-field copy-field-sm">
+              <code id="admReq">{{ order.payment_details }}</code>
+              <button type="button" class="btn btn-ghost btn-xs" data-copy-target="#admReq">Копировать</button>
+            </div>
+          </div>
+        </div>
+        {% else %}
+        <p class="admin-muted">Реквизиты ещё не выданы клиенту.</p>
+        {% endif %}
+      </div>
+      <div class="detail-block">
+        <h3>Подтверждение оплаты клиентом</h3>
+        {% if order.proof_reference or order.proof_submitted_at %}
+        <div class="detail-grid detail-grid-tight">
+          <div class="detail-item"><span>ФИО плательщика</span><b>{{ order.proof_payer_name or '—' }}</b></div>
+          <div class="detail-item"><span>Банк плательщика</span><b>{{ order.proof_payer_bank or '—' }}</b></div>
+          <div class="detail-item"><span>Номер операции / референс</span><b class="mono">{{ order.proof_reference or '—' }}</b></div>
+          <div class="detail-item"><span>Отправлено</span><b>{{ order.proof_submitted_at|dt }} МСК</b></div>
+          {% if order.proof_note %}<div class="detail-item detail-item-wide"><span>Комментарий клиента</span><b>{{ order.proof_note }}</b></div>{% endif %}
+        </div>
+        {% if receipt_exists %}
+        <div class="admin-card-actions">
+          <a class="btn btn-primary btn-sm" href="{{ url_for('admin_receipt', order_id=order.id) }}" target="_blank" rel="noopener">Открыть чек клиента ↗</a>
+        </div>
+        {% else %}
+        <p class="admin-muted">Файл чека отсутствует на диске.</p>
+        {% endif %}
+        {% else %}
+        <p class="admin-muted">Клиент ещё не подтвердил оплату.</p>
+        {% endif %}
+      </div>
+      {% if order.payout_tx_hash %}
+      <div class="detail-block">
+        <h3>Выплата криптовалюты клиенту</h3>
+        <div class="copy-field">
+          <code id="admPayoutTx">{{ order.payout_tx_hash }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#admPayoutTx">Копировать</button>
+          {% if order.payout_tx_url %}<a class="btn btn-primary btn-sm" href="{{ order.payout_tx_url }}" target="_blank" rel="noopener">Обозреватель ↗</a>{% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% endif %}
+
+      {% if order.client_note %}
+      <div class="detail-block">
+        <h3>Последний комментарий клиенту</h3>
+        <p class="admin-quote">{{ order.client_note }}</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ДЕЙСТВИЯ -->
+    <section class="admin-card admin-actions-card">
+      <div class="admin-card-head">
+        <div><h2>Действия администратора</h2><p>Каждое действие отправляет уведомление клиенту в Telegram, если заявка привязана к аккаунту.</p></div>
+      </div>
+
+      {% if d in ('sell', 'swap') and st in ('awaiting_address', 'awaiting_tx') %}
+      <form class="admin-form" method="post" action="{{ url_for('admin_order_address', order_id=order.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <h3>{{ 'Назначить адрес для перевода криптовалюты' if st == 'awaiting_address' else 'Изменить адрес для перевода криптовалюты' }}</h3>
+        <p class="admin-hint">Клиент отправит <strong>{{ order.amount_send|amount(order.asset) }}</strong> в сети <strong>{{ order.network_label }}</strong>. Укажите адрес вашего кошелька для этой сети.</p>
+        <div class="field">
+          <label for="deposit_address">Адрес для приёма {{ order.asset }} · {{ order.network_label }}</label>
+          <input id="deposit_address" name="deposit_address" class="mono-input" maxlength="160" required
+                 value="{{ order.deposit_address or default_wallet }}" placeholder="Вставьте адрес кошелька" autocomplete="off" spellcheck="false" autocapitalize="off">
+          {% if default_wallet %}<p class="field-hint">Адрес по умолчанию для этой пары: <code>{{ default_wallet }}</code></p>{% endif %}
+          {% if st == 'awaiting_tx' %}<p class="field-hint">После смены адреса срок фиксации курса продлится на {{ site.quote_ttl }} минут, клиент получит уведомление.</p>{% endif %}
+        </div>
+        <label class="check">
+          <input type="checkbox" name="save_default" value="1" {{ 'checked' if not default_wallet or default_wallet == order.deposit_address }}>
+          <span>Сохранить как адрес по умолчанию для {{ order.asset }} · {{ order.network }} (подставляется в новые заявки)</span>
+        </label>
+        <div class="field">
+          <label for="address_note">Комментарий клиенту <small>необязательно</small></label>
+          <input id="address_note" name="note" maxlength="500" placeholder="Например: отправляйте одной транзакцией">
+        </div>
+        <button class="btn btn-primary" type="submit">{{ 'Сохранить адрес и уведомить клиента' if st == 'awaiting_address' else 'Обновить адрес и уведомить клиента' }} <span aria-hidden="true">→</span></button>
+      </form>
+      {% endif %}
+
+      {% if d == 'buy' and st in ('awaiting_requisites', 'awaiting_fiat_payment') %}
+      <form class="admin-form" method="post" action="{{ url_for('admin_order_requisites', order_id=order.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <h3>{{ 'Выдать реквизиты для оплаты фиата' if st == 'awaiting_requisites' else 'Изменить реквизиты для оплаты фиата' }}</h3>
+        <p class="admin-hint">Клиент оплатит <strong>{{ order.amount_send|amount(order.fiat, trim=false) }}</strong>, чтобы получить <strong>{{ order.amount_receive|amount(order.asset) }}</strong>. После сохранения срок фиксации курса продлится на {{ site.quote_ttl }} минут.</p>
+        <div class="field-grid">
+          <div class="field">
+            <label for="payment_bank">Банк получателя платежа</label>
+            <input id="payment_bank" name="payment_bank" list="bank-list-{{ order.fiat }}" maxlength="100" required value="{{ order.payment_bank }}" placeholder="Например: Сбербанк" autocomplete="off">
+            <datalist id="bank-list-{{ order.fiat }}">
+              {% for bank in banks_for(order.fiat) %}<option value="{{ bank }}"></option>{% endfor %}
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="payment_recipient">Получатель платежа</label>
+            <input id="payment_recipient" name="payment_recipient" maxlength="120" required value="{{ order.payment_recipient }}" placeholder="ФИО или название">
+          </div>
+          <div class="field field-full">
+            <label for="payment_details">Реквизиты для оплаты</label>
+            <textarea id="payment_details" name="payment_details" rows="2" maxlength="300" required placeholder="Номер карты, счёта, телефона или ссылка на оплату">{{ order.payment_details }}</textarea>
+            <p class="field-hint">Клиент увидит эти реквизиты в заявке. Не указывайте лишние данные.</p>
+          </div>
+          <div class="field field-full">
+            <label for="payment_note">Комментарий клиенту <small>необязательно</small></label>
+            <input id="payment_note" name="payment_note" maxlength="500" value="{{ order.payment_note }}" placeholder="Например: переводите точную сумму одной операцией">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">{{ 'Сохранить реквизиты и уведомить клиента' if st == 'awaiting_requisites' else 'Обновить реквизиты и уведомить клиента' }} <span aria-hidden="true">→</span></button>
+      </form>
+      {% endif %}
+
+      {% if st == 'under_review' %}
+      <form class="admin-form" method="post" action="{{ url_for('admin_order_action', order_id=order.id) }}" data-confirm="Подтвердить получение средств? Заявка перейдёт в статус «Выплата в работе».">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="confirm_receipt">
+        <h3>Подтвердить получение средств</h3>
+        <p class="admin-hint">
+          {% if d in ('sell', 'swap') %}Проверьте поступление <strong>{{ order.amount_send|amount(order.asset) }}</strong> в сети {{ order.network_label }} по хэшу транзакции.{% else %}Проверьте поступление <strong>{{ order.amount_send|amount(order.fiat, trim=false) }}</strong> по чеку и выписке.{% endif %}
+          После подтверждения заявка перейдёт в «Выплата в работе», а клиент получит уведомление.
+        </p>
+        <div class="field">
+          <label for="confirm_note">Комментарий клиенту <small>необязательно</small></label>
+          <input id="confirm_note" name="note" maxlength="500" placeholder="Оставьте пустым, чтобы использовать стандартный текст">
+        </div>
+        <button class="btn btn-primary" type="submit" data-loading-text="Подтверждаем…">Подтвердить получение средств <span aria-hidden="true">→</span></button>
+      </form>
+      {% endif %}
+
+      {% if st == 'processing' %}
+      <form class="admin-form" method="post" action="{{ url_for('admin_order_action', order_id=order.id) }}" data-confirm="Завершить заявку? Убедитесь, что выплата действительно выполнена.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="complete">
+        <h3>Завершить заявку после выплаты</h3>
+        {% if d == 'sell' %}
+        <p class="admin-hint">Переведите <strong>{{ order.amount_receive|amount(order.fiat, trim=false) }}</strong> на реквизиты клиента: <strong>{{ order.bank_name }}</strong>, {{ order.payout_recipient }}, <code>{{ order.payout_details }}</code>. Затем укажите референс выплаты.</p>
+        <div class="field">
+          <label for="payout_reference">Референс или номер выплаты фиата</label>
+          <input id="payout_reference" name="payout_reference" maxlength="160" required placeholder="Номер платёжного поручения / операции" autocomplete="off">
+        </div>
+        {% else %}
+        <p class="admin-hint">Отправьте <strong>{{ order.amount_receive|amount(order.receive_code) }}</strong> в сети {{ order.receive_network_label if d == 'swap' else order.network_label }} на кошелёк <code>{{ order.payout_wallet }}</code>. Затем вставьте хэш выплаты.</p>
+        <div class="field">
+          <label for="payout_tx_hash">Хэш транзакции выплаты криптовалюты</label>
+          <input id="payout_tx_hash" name="payout_tx_hash" class="mono-input" maxlength="160" required placeholder="Хэш исходящей транзакции" autocomplete="off" spellcheck="false">
+        </div>
+        {% endif %}
+        <div class="field">
+          <label for="complete_note">Комментарий клиенту <small>необязательно</small></label>
+          <input id="complete_note" name="note" maxlength="500" placeholder="Оставьте пустым для стандартного текста">
+        </div>
+        <button class="btn btn-primary" type="submit" data-loading-text="Завершаем…">Завершить заявку и уведомить клиента <span aria-hidden="true">→</span></button>
+      </form>
+      {% endif %}
+
+      {% if st not in active %}
+      <div class="notice notice-muted">
+        <strong>Заявка закрыта.</strong> Статус «{{ order.status_label }}» окончательный{% if st == 'completed' %}, выплата подтверждена{% endif %}. Действия по заявке недоступны; при необходимости создайте заметку или свяжитесь с клиентом.
+      </div>
+      {% endif %}
+
+      {% if st in active %}
+      <div class="admin-danger-zone">
+        <h3>{{ 'Отклонить или отменить заявку' if st in pre else 'Отклонить заявку' }}</h3>
+        <div class="danger-grid">
+          {% if st in pre %}
+          <form class="admin-form admin-form-compact" method="post" action="{{ url_for('admin_order_action', order_id=order.id) }}" data-confirm="Отменить заявку? Клиент получит уведомление.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="cancel">
+            <div class="field">
+              <label for="cancel_note">Отмена заявки <small>пока клиент не отправил средства</small></label>
+              <input id="cancel_note" name="note" maxlength="500" placeholder="Причина или комментарий клиенту (необязательно)">
+            </div>
+            <button class="btn btn-ghost btn-danger-text" type="submit">Отменить заявку</button>
+          </form>
+          {% endif %}
+          <form class="admin-form admin-form-compact" method="post" action="{{ url_for('admin_order_action', order_id=order.id) }}" data-confirm="Отклонить заявку? Это действие нельзя отменить. Клиент получит причину отклонения.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="reject">
+            <div class="field">
+              <label for="reject_note">Отклонение заявки <small>обязательно укажите причину</small></label>
+              <textarea id="reject_note" name="note" rows="2" maxlength="500" required placeholder="Например: транзакция не найдена в сети, сумма не совпадает, не пройдена проверка источника средств"></textarea>
+            </div>
+            <button class="btn btn-danger" type="submit">Отклонить заявку</button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ИСТОРИЯ -->
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <div><h2>История событий</h2><p>Кто и когда менял статус заявки.</p></div>
+      </div>
+      <ol class="timeline timeline-admin">
+        {% for e in order.events|reverse %}
+        <li class="timeline-item {{ 'is-current' if loop.first }}">
+          <span class="timeline-dot" aria-hidden="true"></span>
+          <div class="timeline-body">
+            <time>{{ e.created_at|dt }} МСК</time>
+            <p>{{ e.message }}</p>
+            <div class="timeline-tags">
+              <span class="actor-tag actor-{{ e.actor }}">{{ 'Клиент' if e.actor == 'client' else ('Администратор' if e.actor == 'admin' else 'Система') }}</span>
+              <span class="timeline-status status-tone-{{ e.status|status_tone }}">{{ e.status|status_label }}</span>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+
+  <!-- RIGHT -->
+  <aside class="admin-col admin-col-side">
+    <section class="admin-card">
+      <div class="admin-card-head"><div><h2>Клиент</h2></div></div>
+      <div class="admin-kv"><span>Имя</span><b>{{ order.customer_name }}</b></div>
+      <div class="admin-kv"><span>Telegram</span><b>{% if order.contact_telegram %}<a href="https://t.me/{{ order.contact_telegram }}" target="_blank" rel="noopener">@{{ order.contact_telegram }} ↗</a>{% else %}—{% endif %}</b></div>
+      <div class="admin-kv"><span>Email</span><b>{% if order.contact_email %}<a href="mailto:{{ order.contact_email }}">{{ order.contact_email }}</a>{% else %}—{% endif %}</b></div>
+      <div class="admin-kv"><span>Telegram ID</span><b>{% if order.telegram_id %}<a href="{{ order.telegram_url }}" target="_blank" rel="noopener">{{ order.telegram_id }} ↗</a>{% else %}не привязан{% endif %}</b></div>
+      <div class="admin-kv"><span>Заявка создана</span><b>{{ order.created_at|dt }} МСК</b></div>
+      <div class="admin-kv"><span>Условия приняты</span><b>{{ order.accepted_at|dt }} МСК</b></div>
+      <div class="admin-kv"><span>Версия условий</span><b>v{{ order.terms_version }}</b></div>
+      <div class="admin-kv"><span>IP при создании</span><b class="mono">{{ order.accepted_ip or '—' }}</b></div>
+      <div class="admin-card-actions">
+        <a class="btn btn-outline btn-sm" href="{{ url_for('order_detail', token=order.public_token) }}" target="_blank" rel="noopener">Страница клиента ↗</a>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ site.public_url ~ '/order/' ~ order.public_token if site.public_url else request.url_root.rstrip('/') ~ '/order/' ~ order.public_token }}">Копировать ссылку</button>
+      </div>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head">
+        <div><h2>Заметка администратора</h2><p>Видна только в админ-панели.</p></div>
+      </div>
+      <form method="post" action="{{ url_for('admin_order_note', order_id=order.id) }}" class="admin-form admin-form-compact">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="field">
+          <label for="admin_comment" class="sr-only">Внутренняя заметка</label>
+          <textarea id="admin_comment" name="admin_comment" rows="4" maxlength="2000" placeholder="Результат проверки, детали связи с клиентом, подозрения…">{{ order.admin_comment }}</textarea>
+        </div>
+        <button class="btn btn-outline btn-sm" type="submit">Сохранить заметку</button>
+      </form>
+    </section>
+
+    <section class="admin-card">
+      <div class="admin-card-head"><div><h2>Итоги</h2></div></div>
+      <div class="admin-kv"><span>Номер заявки</span><b class="mono">{{ order.order_number }}</b></div>
+      <div class="admin-kv"><span>Публичный токен</span><b class="mono small-break">{{ order.public_token }}</b></div>
+      <div class="admin-kv"><span>Создана</span><b>{{ order.created_at|dt }} МСК</b></div>
+      {% if order.completed_at %}<div class="admin-kv"><span>Завершена</span><b>{{ order.completed_at|dt }} МСК</b></div>{% endif %}
+      {% if order.reject_reason %}<div class="admin-kv"><span>Причина отклонения</span><b>{{ order.reject_reason }}</b></div>{% endif %}
+      <div class="admin-kv"><span>Курсы обновлены</span><b>{{ diag.updated_at|dt }} МСК</b></div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

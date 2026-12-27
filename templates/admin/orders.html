@@ -1,0 +1,102 @@
+{% extends "admin/base.html" %}
+{% block title %}Заявки{% endblock %}
+{% block heading %}Заявки{% endblock %}
+{% block subheading %}Все заявки из сайта, Mini App и Telegram-бота. Фильтруйте по группам статусов и ищите по номеру, имени, банку или хэшу.{% endblock %}
+
+{% block top_actions %}
+<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_dashboard') }}">← Обзор</a>
+{% endblock %}
+
+{% block admin_content %}
+<div class="admin-card">
+  <div class="orders-toolbar">
+    <nav class="filter-tabs" aria-label="Группы статусов">
+      <a class="filter-tab {{ 'is-active' if not group }}" href="{{ url_for('admin_orders', q=q or none) }}">Все <span>{{ stats.total }}</span></a>
+      {% for key, info in STATUS_GROUPS.items() %}
+      {% set count = [] %}
+      {% for st in info.statuses %}{% set _ = count.append(stats.counts.get(st, 0)) %}{% endfor %}
+      <a class="filter-tab {{ 'is-active' if group == key }}" href="{{ url_for('admin_orders', group=key, q=q or none) }}">
+        {{ info.label }} <span>{{ count|sum }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+
+    <form class="admin-search" method="get" action="{{ url_for('admin_orders') }}" role="search">
+      {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+      <input type="search" name="q" value="{{ q }}" placeholder="Номер, имя, @telegram, банк, хэш…" aria-label="Поиск по заявкам" maxlength="80">
+      <button class="btn btn-outline btn-sm" type="submit">Найти</button>
+      {% if q %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_orders', group=group or none) }}">Сбросить</a>{% endif %}
+    </form>
+  </div>
+
+  {% if items %}
+  <div class="table-scroll">
+    <table class="admin-table admin-table-orders">
+      <thead>
+        <tr>
+          <th>Заявка</th>
+          <th>Направление и пара</th>
+          <th>Клиент отправляет → получает</th>
+          <th>Клиент</th>
+          <th>Статус</th>
+          <th>Курс / фиксация</th>
+          <th>Создана</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in items %}
+        <tr class="{{ 'row-attention' if o.status in ('awaiting_address', 'awaiting_requisites', 'under_review') }}">
+          <td><a class="mono-link" href="{{ url_for('admin_order_detail', order_id=o.id) }}">{{ o.order_number }}</a></td>
+          <td>
+            <div class="admin-pair">
+              <strong>{{ o.pair_label or (o.asset ~ ' · ' ~ o.network ~ ' → ' ~ o.fiat) }}</strong>
+              <small>{{ o.direction_info.label }}</small>
+            </div>
+          </td>
+          <td class="mono">
+            <div class="admin-amounts">
+              <span>{{ o.amount_send|amount(o.send_code) }}</span>
+              <span class="muted">→</span>
+              <b>{{ o.amount_receive|amount(o.receive_code) }}</b>
+            </div>
+          </td>
+          <td>
+            <div class="admin-client">
+              <strong>{{ o.customer_name }}</strong>
+              <small>{% if o.contact_telegram %}@{{ o.contact_telegram }}{% endif %}{% if o.contact_telegram and o.contact_email %} · {% endif %}{{ o.contact_email }}</small>
+            </div>
+          </td>
+          <td>
+            <span class="status-pill status-{{ o.status_tone }}">{{ o.status_label }}</span>
+            {% if o.is_expired %}<small class="badge badge-warn">курс истёк</small>{% endif %}
+          </td>
+          <td class="nowrap">
+            <span class="mono">1 {{ o.asset }} = {{ o.customer_rate|num(4) }} {{ o.fiat_info.symbol if o.direction != 'swap' else o.receive_asset }}</span>
+            <small class="admin-sub">до {{ o.quote_expires_at|dt }}</small>
+          </td>
+          <td class="nowrap">{{ o.created_at|dt }}<small class="admin-sub">МСК</small></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pages > 1 %}
+  <div class="pagination">
+    {% if page > 1 %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_orders', group=group or none, q=q or none, page=page-1) }}">← Назад</a>{% endif %}
+    <span>Страница {{ page }} из {{ pages }} · всего {{ total }}</span>
+    {% if page < pages %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_orders', group=group or none, q=q or none, page=page+1) }}">Вперёд →</a>{% endif %}
+  </div>
+  {% else %}
+  <div class="pagination"><span>Показано {{ items|length }} из {{ total }}</span></div>
+  {% endif %}
+
+  {% else %}
+  <div class="admin-empty">
+    <strong>{% if q %}По запросу «{{ q }}» ничего не найдено{% else %}В этой группе пока нет заявок{% endif %}</strong>
+    <p>{% if q or group %}Попробуйте изменить фильтр или сбросить поиск.{% else %}Создайте тестовую заявку на сайте — она появится здесь и придёт в Telegram.{% endif %}</p>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('admin_orders') }}">Показать все заявки</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

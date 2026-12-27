@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% block title %}Диалог поддержки{% endblock %}
+{% block heading %}Диалог с {{ thread.customer_name or 'клиентом' }}{% endblock %}
+{% block subheading %}
+  {% if thread.telegram_id %}Telegram ID {{ thread.telegram_id }}{% else %}Гостевой диалог{% endif %}
+  · ответ уходит только в Mini App
+{% endblock %}
+{% block top_actions %}
+<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_support') }}">← Все диалоги</a>
+{% endblock %}
+
+{% block admin_content %}
+<section class="admin-card">
+  <div class="support-thread admin-support-thread">
+    {% for msg in messages %}
+    <div class="support-msg support-msg-{{ msg.sender }}">
+      <p>{{ msg.body }}</p>
+      <time>{{ msg.created_at|dt }} МСК · {{ 'оператор' if msg.sender == 'admin' else 'клиент' }}</time>
+    </div>
+    {% else %}
+    <p class="admin-muted">Сообщений пока нет.</p>
+    {% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('admin_support_reply', thread_id=thread.id) }}" class="admin-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="body">Ответ клиенту</label>
+      <textarea id="body" name="body" rows="4" maxlength="2000" required placeholder="Текст ответа появится в чате Mini App"></textarea>
+    </div>
+    <button class="btn btn-primary" type="submit">Отправить ответ</button>
+  </form>
+  <form method="post" action="{{ url_for('admin_support_close', thread_id=thread.id) }}" class="admin-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-ghost" type="submit">Закрыть диалог</button>
+  </form>
+</section>
+{% endblock %}

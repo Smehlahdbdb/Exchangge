@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""Конфигурация ShadowEchange. Секреты и параметры читаются из окружения / .env."""
+
+import os
+import secrets
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def resolve_instance_dir(raw, base_dir=None):
+    """Пустое значение SHADOW_INSTANCE_DIR (как в .env.example) означает ./instance, а не текущий каталог."""
+    value = str(raw or "").strip()
+    if value:
+        return Path(value).expanduser().resolve()
+    return (Path(base_dir) if base_dir else BASE_DIR) / "instance"
+
+
+def _writable_dir(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return path
+    except OSError:
+        return None
+
+
+def resolve_writable_instance_dir(raw, base_dir=None):
+    preferred = resolve_instance_dir(raw, base_dir=base_dir)
+    ready = _writable_dir(preferred)
+    if ready:
+        return ready
+    for fallback in (Path("/data"), Path("/tmp/shadowechange")):
+        ready = _writable_dir(fallback)
+        if ready:
+            return ready
+    return preferred
+
+
+INSTANCE_DIR = resolve_writable_instance_dir(os.environ.get("SHADOW_INSTANCE_DIR"))
+
+
+def load_env_file(path=None):
+    """Минимальный загрузчик .env без внешних зависимостей."""
+    path = Path(path) if path else BASE_DIR / ".env"
+    if not path.exists():
+        return
+    try:
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+    except OSError:
+        pass
+
+
+load_env_file()
+
+
+def env_str(name, default=""):
+    value = os.environ.get(name)
+    return default if value is None or value == "" else value
+
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on", "да")
+
+
+def env_int(name, default, minimum=None, maximum=None):
+    try:
+        value = int(str(os.environ.get(name, default)).strip())
+    except (TypeError, ValueError):
+        value = int(default)
+    if minimum is not None:
+        value = max(minimum, value)
+    if maximum is not None:
+        value = min(maximum, value)
+    return value
+
+
+def _fee_from_env():
+    raw = os.environ.get("FEE_PERCENT", "5")
+    try:
+        value = Decimal(raw)
+    except (InvalidOperation, ValueError):
+        value = Decimal("5")
+    if value < 0 or value > 50:
+        value = Decimal("5")
+    return value
+
+
+APP_NAME = "ShadowEchange"
+TERMS_VERSION = env_str("TERMS_VERSION", "2026-12-26")
+
+# Внутренняя маржа уже включена в отображаемый курс.
+FEE_PERCENT = _fee_from_env()
+
+QUOTE_TTL_MINUTES = env_int("QUOTE_TTL_MINUTES", 15, minimum=5, maximum=240)
+MIN_ORDER_USD = Decimal(env_str("MIN_ORDER_USD", "20"))
+MAX_ORDER_USD = Decimal(env_str("MAX_ORDER_USD", "50000"))
+
+RATE_TTL_SECONDS = env_int("RATE_TTL_SECONDS", 300, minimum=60, maximum=3600)
+RATE_RETRY_AFTER_SECONDS = env_int("RATE_RETRY_AFTER_SECONDS", 90, minimum=10, maximum=1800)
+RATE_HTTP_TIMEOUT = env_int("RATE_HTTP_TIMEOUT", 18, minimum=5, maximum=60)
+
+SERPAPI_KEY = env_str("SERPAPI_KEY", "")
+GOOGLE_DIRECT_ENABLED = env_bool("GOOGLE_DIRECT_ENABLED", True)
+GOOGLE_JINA_ENABLED = env_bool("GOOGLE_JINA_ENABLED", True)
+RATE_FALLBACK_ENABLED = env_bool("RATE_FALLBACK_ENABLED", True)
+
+DEFAULT_ADMIN_LOGIN = env_str("ADMIN_LOGIN", "admin")
+DEFAULT_ADMIN_PASSWORD = env_str("ADMIN_PASSWORD", "shadow-admin")
+
+BOT_TOKEN = env_str("BOT_TOKEN", "")
+BOT_USERNAME = env_str("BOT_USERNAME", "").lstrip("@")
+ADMIN_TELEGRAM_ID = env_str("ADMIN_TELEGRAM_ID", "")
+WEBAPP_URL = env_str("WEBAPP_URL", "").rstrip("/")
+APP_BASE_URL = env_str("APP_BASE_URL", "").rstrip("/")
+SUPPORT_EMAIL = env_str("SUPPORT_EMAIL", "")
+SUPPORT_TELEGRAM = env_str("SUPPORT_TELEGRAM", "")
+OPERATOR_NAME = env_str("OPERATOR_NAME", "ShadowEchange")
+COOKIE_SECURE = env_bool("COOKIE_SECURE", False)
+MAX_RECEIPT_MB = env_int("MAX_RECEIPT_MB", 5, minimum=1, maximum=15)
+
+
+def get_or_create_secret_key(instance_dir=None):
+    """Возвращает SECRET_KEY из окружения либо стабильный локальный ключ."""
+    env_key = env_str("SECRET_KEY", "")
+    if env_key:
+        return env_key
+    directory = Path(instance_dir) if instance_dir else INSTANCE_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    key_path = directory / "secret.key"
+    try:
+        if key_path.exists():
+            value = key_path.read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        value = secrets.token_urlsafe(48)
+        key_path.write_text(value, encoding="utf-8")
+        return value
+    except OSError:
+        return secrets.token_urlsafe(48)
+
+
+def optional_base_url(value):
+    value = (value or "").strip().rstrip("/")
+    if value.startswith("http://") or value.startswith("https://"):
+        return value
+    return ""

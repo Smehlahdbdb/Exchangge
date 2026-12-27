@@ -1,0 +1,43 @@
+{% extends "admin/base.html" %}
+{% block title %}Поддержка{% endblock %}
+{% block heading %}Поддержка{% endblock %}
+{% block subheading %}Сообщения из Mini App. Ответы видит только пользователь внутри приложения.{% endblock %}
+
+{% block admin_content %}
+<section class="admin-card">
+  <div class="admin-card-head">
+    <div>
+      <h2>Диалоги</h2>
+      <p>Непрочитанных сообщений: {{ unread }}</p>
+    </div>
+  </div>
+  {% if threads %}
+  <div class="table-scroll">
+    <table class="admin-table">
+      <thead>
+        <tr><th>Клиент</th><th>Последнее сообщение</th><th>Статус</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for thread in threads %}
+        <tr class="{{ 'row-attention' if thread.unread_admin }}">
+          <td>
+            <div class="admin-client">
+              <strong>{{ thread.customer_name or 'Клиент' }}</strong>
+              <small>{% if thread.telegram_id %}TG {{ thread.telegram_id }}{% else %}Гость{% endif %}</small>
+            </div>
+          </td>
+          <td>{{ thread.last_body[:120] }}{% if thread.last_body|length > 120 %}…{% endif %}</td>
+          <td>
+            {% if thread.unread_admin %}<span class="badge badge-warn">{{ thread.unread_admin }} новых</span>{% else %}<span class="badge">{{ thread.status }}</span>{% endif %}
+          </td>
+          <td><a class="btn btn-outline btn-sm" href="{{ url_for('admin_support_thread', thread_id=thread.id) }}">Открыть</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="admin-muted">Пока нет обращений.</p>
+  {% endif %}
+</section>
+{% endblock %}

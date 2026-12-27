@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Мои заявки — ShadowEchange{% endblock %}
+{% block description %}Ваши заявки на обмен криптовалюты и фиата в ShadowEchange: статусы, суммы и быстрый переход к деталям.{% endblock %}
+
+{% block content %}
+<section class="section my-orders-page">
+  <div class="container">
+    <nav class="crumbs" aria-label="Навигация">
+      <a href="{{ url_for('index') }}">Главная</a><span>/</span><span>Мои заявки</span>
+    </nav>
+
+    <div class="page-head reveal">
+      <div>
+        <div class="eyebrow"><span class="live-dot"></span> ЛИЧНЫЙ КАБИНЕТ БЕЗ РЕГИСТРАЦИИ</div>
+        <h1>Мои заявки<span class="grad-text">.</span></h1>
+        <p>Здесь собраны заявки, созданные в этом браузере, и заявки, привязанные к вашему Telegram. Доступ к заявке защищён секретной ссылкой — не пересылайте её посторонним.</p>
+      </div>
+      <a class="btn btn-primary" href="{{ url_for('index') }}">Новый обмен <span aria-hidden="true">→</span></a>
+    </div>
+
+    {% if orders %}
+    <div class="my-orders-list" data-my-orders>
+      {% for order in orders %}
+      <article class="my-order-card">
+        <div class="my-order-main">
+          <div class="my-order-top">
+            <span class="asset-icon" style="--c: {{ order.asset_info.color }}">{{ order.asset_info.symbol }}</span>
+            <div>
+              <strong>{{ order.pair_label or (order.asset ~ ' → ' ~ order.fiat) }}</strong>
+              <small>{{ order.order_number }} · {{ order.direction_info.short }} · {{ order.created_at|dt }} МСК</small>
+            </div>
+          </div>
+          <div class="my-order-amounts">
+            <span>{{ order.amount_send|amount(order.send_code) }}</span>
+            <span class="arrow" aria-hidden="true">→</span>
+            <b>{{ order.amount_receive|amount(order.receive_code) }}</b>
+          </div>
+        </div>
+        <div class="my-order-side">
+          <span class="status-pill status-{{ order.status_tone }}">{{ order.status_label }}</span>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('order_detail', token=order.public_token) }}">Открыть <span aria-hidden="true">→</span></a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state" data-my-orders-empty>
+      <div class="empty-visual" aria-hidden="true">
+        <span class="empty-orb"></span>
+        <span class="empty-ring"></span>
+        <span class="empty-glyph">◈</span>
+      </div>
+      <h2>Пока нет ни одной заявки</h2>
+      <p>Создайте первую заявку — она появится здесь и её можно будет отслеживать по статусам. Если вы уже создавали заявку с другого устройства, откройте её по сохранённой ссылке.</p>
+      <div class="empty-actions">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('index') }}">Создать заявку <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="my-orders-note">
+      <div>
+        <strong>Как отслеживать статус?</strong>
+        <p>Откройте заявку — страница обновляется автоматически. Если привязать Telegram, уведомления о назначении адреса, реквизитах и завершении придут в чат с ботом.</p>
+      </div>
+      {% if site.bot_url %}
+      <a class="btn btn-outline btn-sm" href="{{ site.bot_url }}" target="_blank" rel="noopener">Открыть Telegram-бота <span aria-hidden="true">↗</span></a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

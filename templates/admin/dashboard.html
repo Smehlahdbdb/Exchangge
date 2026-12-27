@@ -1,0 +1,219 @@
+{% extends "admin/base.html" %}
+{% block title %}Обзор{% endblock %}
+{% block heading %}Обзор{% endblock %}
+{% block subheading %}Заявки, курсы и уведомления в одном месте. Данные обновляются при каждой загрузке страницы.{% endblock %}
+
+{% block top_actions %}
+<form method="post" action="{{ url_for('admin_rates_refresh') }}" data-refresh-rates data-next="{{ url_for('admin_dashboard') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ url_for('admin_dashboard') }}">
+  <button class="btn btn-outline btn-sm" type="submit" data-loading-text="Обновляем курсы…" {{ 'disabled' if diag.refreshing }}>
+    <span aria-hidden="true">↻</span> {{ 'Курсы обновляются…' if diag.refreshing else 'Обновить курсы' }}
+  </button>
+</form>
+<a class="btn btn-primary btn-sm" href="{{ url_for('admin_orders') }}">Все заявки <span aria-hidden="true">→</span></a>
+{% endblock %}
+
+{% block admin_content %}
+<!-- Метрики -->
+{% if support_unread %}
+<div class="alert alert-warning">
+  <span class="alert-ico" aria-hidden="true">!</span>
+  <p>В поддержке {{ support_unread }} непрочитанных сообщений. <a href="{{ url_for('admin_support') }}">Открыть диалоги</a></p>
+</div>
+{% endif %}
+
+<div class="admin-stats">
+  <a class="stat-tile" href="{{ url_for('admin_orders') }}">
+    <span class="stat-tile-label">Всего заявок</span>
+    <strong class="stat-tile-num">{{ stats.total }}</strong>
+    <small>+{{ stats.created_today }} за сегодня</small>
+  </a>
+  <a class="stat-tile {{ 'is-warn' if stats.attention }}" href="{{ url_for('admin_orders', group='attention') }}">
+    <span class="stat-tile-label">Требуют внимания</span>
+    <strong class="stat-tile-num">{{ stats.attention }}</strong>
+    <small>назначить адрес / реквизиты / проверить</small>
+  </a>
+  <a class="stat-tile" href="{{ url_for('admin_orders', group='waiting') }}">
+    <span class="stat-tile-label">Ждут клиента</span>
+    <strong class="stat-tile-num">{{ stats.waiting }}</strong>
+    <small>перевод криптовалюты или оплата фиата</small>
+  </a>
+  <a class="stat-tile {{ 'is-info' if stats.processing }}" href="{{ url_for('admin_orders', group='processing') }}">
+    <span class="stat-tile-label">Выплата в работе</span>
+    <strong class="stat-tile-num">{{ stats.processing }}</strong>
+    <small>средства подтверждены</small>
+  </a>
+  <a class="stat-tile {{ 'is-success' if stats.completed }}" href="{{ url_for('admin_orders', group='completed') }}">
+    <span class="stat-tile-label">Завершено</span>
+    <strong class="stat-tile-num">{{ stats.completed }}</strong>
+    <small>{{ stats.completed_today }} сегодня · ≈ ${{ stats.completed_usd|num(2) }} объём</small>
+  </a>
+  <a class="stat-tile" href="{{ url_for('admin_orders', group='closed') }}">
+    <span class="stat-tile-label">Закрыто без выплаты</span>
+    <strong class="stat-tile-num">{{ stats.closed }}</strong>
+    <small>отклонены и отменены</small>
+  </a>
+</div>
+
+<div class="admin-grid">
+  <!-- Последние заявки -->
+  <section class="admin-card admin-card-wide">
+    <div class="admin-card-head">
+      <div>
+        <h2>Последние заявки</h2>
+        <p>Свежие обращения пользователей. Нажмите на номер, чтобы открыть заявку.</p>
+      </div>
+      <a class="text-link" href="{{ url_for('admin_orders') }}">Все заявки <span aria-hidden="true">→</span></a>
+    </div>
+    {% if recent %}
+    <div class="table-scroll">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>Заявка</th>
+            <th>Пара</th>
+            <th>Отправляет → получает</th>
+            <th>Клиент</th>
+            <th>Статус</th>
+            <th>Создана</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for o in recent %}
+          <tr>
+            <td><a class="mono-link" href="{{ url_for('admin_order_detail', order_id=o.id) }}">{{ o.order_number }}</a></td>
+            <td>
+              <div class="admin-pair">
+                <strong>{{ o.pair_label or (o.asset ~ ' → ' ~ o.fiat) }}</strong>
+                <small>{{ o.direction_info.short }} · {{ o.network }}</small>
+              </div>
+            </td>
+            <td class="mono">
+              {{ o.amount_send|amount(o.send_code) }} <span class="muted">→</span> {{ o.amount_receive|amount(o.receive_code) }}
+            </td>
+            <td>
+              <div class="admin-client">
+                <strong>{{ o.customer_name }}</strong>
+                {% if o.telegram_linked %}<small class="badge badge-cyan">TG привязан</small>{% endif %}
+              </div>
+            </td>
+            <td><span class="status-pill status-{{ o.status_tone }}">{{ o.status_label }}</span></td>
+            <td class="nowrap">{{ o.created_at|dt }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="admin-empty">
+      <strong>Заявок пока нет</strong>
+      <p>Как только пользователь создаст заявку на сайте или в Mini App, она появится здесь, а в Telegram придёт уведомление.</p>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('order_new') }}" target="_blank" rel="noopener">Открыть форму заявки ↗</a>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- Telegram -->
+  <section class="admin-card">
+    <div class="admin-card-head">
+      <div>
+        <h2>Уведомления в Telegram</h2>
+        <p>Новые заявки и действия клиентов приходят в чат администратора.</p>
+      </div>
+    </div>
+    {% if admin_chat %}
+    <div class="admin-kv"><span>Чат администратора</span><b class="mono">{{ admin_chat }}</b></div>
+    {% else %}
+    <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p>Telegram ID администратора не задан. Уведомления не будут доставляться в Telegram, пока вы не укажете ID или не привяжете чат по ссылке.</p></div>
+    {% endif %}
+    <div class="admin-kv"><span>В очереди на отправку</span><b>{{ pending_notifications }}</b></div>
+    <div class="admin-kv"><span>Не доставлено</span><b class="{{ 'text-danger' if failed_notifications }}">{{ failed_notifications }}</b></div>
+    <div class="admin-kv"><span>Бот</span><b>{% if site.bot_username %}@{{ site.bot_username }}{% else %}не настроен{% endif %}</b></div>
+    <p class="admin-hint">Уведомления отправляет процесс <code>bot.py</code>. Если бот не запущен, сообщения остаются в очереди, а их копии пишутся в <code>instance/admin_feed.jsonl</code>.</p>
+    <div class="admin-card-actions">
+      <a class="btn btn-outline btn-sm" href="{{ url_for('admin_settings') }}#telegram">Настроить Telegram</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin_feed') }}" target="_blank" rel="noopener">Лента feed ↗</a>
+    </div>
+  </section>
+
+  <!-- Источник курсов -->
+  <section class="admin-card admin-card-wide">
+    <div class="admin-card-head">
+      <div>
+        <h2>Курсы и источник</h2>
+        <p>Приоритет — Google Finance. Для пар, которых нет в Google, автоматически используется резерв; это видно ниже.</p>
+      </div>
+      <span class="badge {{ 'badge-lime' if source.all_google else 'badge-warn' }}">{{ source.label }}</span>
+    </div>
+    <div class="source-grid">
+      <div class="source-item">
+        <span>Режим загрузки</span>
+        <b>{{ source.google_via or diag.mode or '—' }}</b>
+      </div>
+      <div class="source-item">
+        <span>Координат из Google</span>
+        <b>{{ source.google_count }} / {{ source.total_count }}</b>
+      </div>
+      <div class="source-item">
+        <span>Обновлено</span>
+        <b>{{ diag.updated_at|dt }} МСК</b>
+      </div>
+      <div class="source-item">
+        <span>Фоновая загрузка</span>
+        <b>{{ 'идёт сейчас' if diag.refreshing else 'не активна' }}</b>
+      </div>
+    </div>
+    <div class="source-lists">
+      <div>
+        <span class="source-list-title">Фиат из Google Finance</span>
+        <div class="chip-row">
+          {% for code in source.fiat_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}
+        </div>
+        <span class="source-list-title">Фиат из резерва</span>
+        <div class="chip-row">
+          {% for code in source.fiat_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет — всё из Google</span>{% endfor %}
+        </div>
+      </div>
+      <div>
+        <span class="source-list-title">Криптовалюта из Google Finance</span>
+        <div class="chip-row">
+          {% for code in source.crypto_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}
+        </div>
+        <span class="source-list-title">Крипта из резерва</span>
+        <div class="chip-row">
+          {% for code in source.crypto_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет — всё из Google</span>{% endfor %}
+        </div>
+      </div>
+    </div>
+    {% if diag.last_error %}
+    <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p><strong>Последняя ошибка загрузки:</strong> {{ diag.last_error }}</p></div>
+    {% endif %}
+    <p class="admin-hint">{{ source.note }} Если Google Finance недоступен из сети сервера (проверка «Verifying…»), можно указать <code>SERPAPI_KEY</code> в <code>.env</code> или запустить <code>python manage.py refresh-rates</code> после восстановления доступа.</p>
+  </section>
+
+  <!-- Адреса для приёма -->
+  <section class="admin-card">
+    <div class="admin-card-head">
+      <div>
+        <h2>Адреса для приёма криптовалюты</h2>
+        <p>Если адрес для пары «актив:сеть» не задан, заявка на продажу или обмен подождёт назначения вручную.</p>
+      </div>
+    </div>
+    {% if missing_wallets %}
+    <div class="alert alert-warning"><span class="alert-ico" aria-hidden="true">!</span><p>Не заданы адреса для {{ missing_wallets|length }} из {{ NETWORKS|length }} пар. Первую заявку по такой паре придётся назначать вручную.</p></div>
+    <div class="chip-row">
+      {% for info in missing_wallets %}<span class="mini-chip is-fallback">{{ info.short }}</span>{% endfor %}
+    </div>
+    <div class="admin-card-actions">
+      <a class="btn btn-primary btn-sm" href="{{ url_for('admin_settings') }}#wallets">Задать адреса</a>
+    </div>
+    {% else %}
+    <div class="alert alert-success"><span class="alert-ico" aria-hidden="true">✓</span><p>Адреса заданы для всех пар «актив:сеть». Новые заявки на продажу сразу получат адрес.</p></div>
+    <div class="admin-card-actions">
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('admin_settings') }}#wallets">Изменить адреса</a>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
