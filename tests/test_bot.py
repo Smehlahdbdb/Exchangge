@@ -296,6 +296,63 @@ class BotCommandsTest(BotTestCase):
         self.assertTrue(self.handle(upd))
         self.assertIn("Как проходит обмен", self.sent[0]["text"])
 
+    def test_invalid_webapp_url_is_not_sent_to_telegram(self):
+        bad_values = (
+            "••••", "https://", "http://shadow.example/mini", "https://ваш-домен/mini",
+            "https://bad host/mini", "https://localhost/mini", "https://-bad.example/mini",
+            "https://user:pass@shadow.example/mini",
+        )
+        for bad in bad_values:
+            with self.subTest(bad=bad):
+                with mock.patch.object(config, "WEBAPP_URL", bad), mock.patch.object(config, "APP_BASE_URL", ""):
+                    self.assertEqual(bot.webapp_url(), "")
+                    kb = bot.main_menu_keyboard()
+                    if kb:
+                        for row in kb["inline_keyboard"]:
+                            for btn in row:
+                                self.assertNotIn("web_app", btn)
+                    self.handle(self.message("/start"))
+                    self.assertIn("Добро пожаловать в ShadowEchange", self.sent[-1]["text"])
+                    markup = self.sent[-1]["markup"]
+                    if markup:
+                        for row in markup["inline_keyboard"]:
+                            for btn in row:
+                                self.assertNotIn("web_app", btn)
+                    else:
+                        self.assertIsNone(markup)
+
+    def test_webapp_url_is_normalized_and_base_fallback_works(self):
+        with mock.patch.object(config, "WEBAPP_URL", ' "https://silentsink.example/mini/" '), \
+                mock.patch.object(config, "APP_BASE_URL", ""):
+            self.assertEqual(bot.webapp_url(), "https://silentsink.example/mini")
+            kb = bot.main_menu_keyboard()["inline_keyboard"]
+            self.assertEqual(kb, [[{"text": "🚀 Открыть Mini App",
+                                    "web_app": {"url": "https://silentsink.example/mini"}}]])
+        with mock.patch.object(config, "WEBAPP_URL", "••••"), \
+                mock.patch.object(config, "APP_BASE_URL", "https://silentsink.example/"):
+            self.assertEqual(bot.webapp_url(), "https://silentsink.example/mini")
+
+    def test_start_retries_without_keyboard_when_url_rejected(self):
+        sent = []
+
+        def send(chat_id, text, markup=None):
+            if markup is not None:
+                raise bot.TelegramApiError(
+                    "Bad Request: inline keyboard button Web App URL 'bad' is invalid: Wrong HTTP URL"
+                )
+            sent.append({"chat_id": str(chat_id), "text": text, "markup": markup})
+            return {"message_id": 1}
+
+        def broken_photo(*args, **kwargs):
+            raise bot.TelegramApiError("sendPhoto: fail")
+
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.assertTrue(bot.handle_update(self.message("/start"), service=self.service, send=send,
+                                              answer=self.answer, photo=broken_photo))
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(sent[0]["markup"])
+        self.assertIn("Добро пожаловать в ShadowEchange", sent[0]["text"])
+
 
 class BotDeepLinkTest(BotTestCase):
     def test_ord_deeplink_links_and_shows_summary(self):

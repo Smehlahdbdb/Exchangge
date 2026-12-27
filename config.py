@@ -6,6 +6,7 @@ import re
 import secrets
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -222,8 +223,61 @@ def get_or_create_secret_key(instance_dir=None):
         return secrets.token_urlsafe(48)
 
 
+def _clean_url(value, schemes=("http", "https"), allow_local=False):
+    """Строгая проверка URL для Telegram-кнопок: без пробелов, кириллицы, масок и битых хостов.
+
+    Возвращает нормализованный URL (без хвостового слэша) или пустую строку.
+    allow_local=True разрешает localhost/127.0.0.1 для локальных ссылок в тексте уведомлений.
+    """
+    raw = str(value or "").strip().strip('"').strip("'").strip()
+    if not raw:
+        return ""
+    # Telegram принимает только обычные ASCII-URL; отсекаем маски «••••», кириллицу, пробелы и управляющие символы.
+    if any(ord(ch) < 33 or ord(ch) > 126 for ch in raw):
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in schemes:
+        return ""
+    if parts.username or parts.password:
+        return ""
+    host = parts.hostname or ""
+    if not host:
+        return ""
+    if allow_local and host in ("localhost", "127.0.0.1", "::1"):
+        pass
+    else:
+        if "." not in host or host.startswith(".") or host.endswith(".") or ".." in host:
+            return ""
+        labels = host.rstrip(".").split(".")
+        if len(labels) < 2:
+            return ""
+        for label in labels:
+            if not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", label, re.IGNORECASE):
+                return ""
+    try:
+        port = parts.port
+    except ValueError:
+        return ""
+    if port is not None and not (0 < port < 65536):
+        return ""
+    if parts.path and not parts.path.startswith("/"):
+        return ""
+    # Проверяем, что путь/query не содержат пробелов и запрещённых символов
+    if any(ch in raw for ch in " \t\r\n\\"):
+        return ""
+    return raw.rstrip("/")
+
+
+def clean_https_url(value):
+    return _clean_url(value, ("https",))
+
+
+def clean_http_url(value, allow_local=False):
+    return _clean_url(value, ("http", "https"), allow_local=allow_local)
+
+
 def optional_base_url(value):
-    value = (value or "").strip().rstrip("/")
-    if value.startswith("http://") or value.startswith("https://"):
-        return value
-    return ""
+    return clean_http_url(value)

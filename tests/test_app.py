@@ -1377,6 +1377,23 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.order_prefix("SilentSink Swap"), "SS")
         self.assertEqual(config.order_prefix("Aurora"), "AU")
 
+    def test_url_validation_for_telegram_buttons(self):
+        self.assertEqual(config.clean_https_url("https://silentsink.hostless.app/mini/"),
+                         "https://silentsink.hostless.app/mini")
+        self.assertEqual(config.clean_https_url(' "https://silentsink.hostless.app/mini" '),
+                         "https://silentsink.hostless.app/mini")
+        bad_values = (
+            "", "••••", "https://", "http://silentsink.hostless.app/mini",
+            "https://ваш-домен/mini", "https://bad host/mini", "https://localhost/mini",
+            "https://-bad.app/mini", "https://silentsink.hostless.app:99999/mini",
+            "https://user:pass@silentsink.hostless.app/mini", "javascript:alert(1)",
+        )
+        for bad in bad_values:
+            with self.subTest(bad=bad):
+                self.assertEqual(config.clean_https_url(bad), "")
+        self.assertEqual(config.clean_http_url("http://shadow.example/mini"), "http://shadow.example/mini")
+        self.assertEqual(config.clean_http_url("not a url"), "")
+
     def test_banner_default_matches_project_settings(self):
         from scripts import render_bot_art
         old = (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD)

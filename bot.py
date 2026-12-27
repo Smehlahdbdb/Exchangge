@@ -144,13 +144,18 @@ def base_url():
 
 
 def webapp_url():
-    url = (config.WEBAPP_URL or "").strip().rstrip("/")
-    if url.lower().startswith("https://"):
+    """Возвращает только валидный HTTPS-URL Mini App; иначе пустую строку.
+
+    Telegram отклоняет web_app-кнопку с 'Wrong HTTP URL', поэтому маски, кириллица,
+    пробелы, http:// и адреса без домена сюда не попадают.
+    """
+    url = config.clean_https_url(config.WEBAPP_URL)
+    if url:
         return url
     # Если задан только HTTPS-адрес сайта, Mini App открывается по /mini.
-    base = (config.APP_BASE_URL or "").strip().rstrip("/")
-    if base.lower().startswith("https://"):
-        return base + "/mini"
+    base = config.clean_https_url(config.APP_BASE_URL)
+    if base:
+        return base if base.rstrip("/").endswith("/mini") else base + "/mini"
     return ""
 
 
@@ -163,7 +168,7 @@ def launch_button():
     app = webapp_url()
     if app:
         return {"text": "🚀 Открыть Mini App", "web_app": {"url": app}}
-    base = base_url()
+    base = config.clean_http_url(base_url())
     if base:
         return {"text": "🌐 Открыть сайт", "url": base}
     return None
@@ -180,7 +185,7 @@ def main_menu_keyboard(telegram_id=None, chat_id=None):
     if not bot_admin.is_admin(telegram_id, chat_id):
         return start_keyboard()
     # Администратору — полное меню с админкой.
-    base = base_url()
+    base = config.clean_http_url(base_url())
     app = webapp_url()
     keyboard = []
     if app:
@@ -375,14 +380,23 @@ def _handle_start(send_func, chat_id, tg_id, payload, photo_func=None):
                                        "Возьмите новую ссылку в админке: Настройки → Telegram.")
         return
     keyboard = start_keyboard()
+    text = welcome_text()
     # В «боевом» режиме приветствие приходит открыткой с логотипом; если фото не ушло — обычный текст.
     if photo_func is not None:
         try:
-            photo_func(chat_id, str(BOT_BANNER_PATH), welcome_text(), keyboard)
+            photo_func(chat_id, str(BOT_BANNER_PATH), text, keyboard)
             return
         except (TelegramApiError, OSError) as exc:
             log.warning("Баннер приветствия не отправлен, отправляю текст: %s", exc)
-    _reply(send_func, chat_id, welcome_text(), keyboard)
+    try:
+        _reply(send_func, chat_id, text, keyboard)
+    except TelegramApiError as exc:
+        # Последний рубеж: если Telegram не принял клавиатуру/URL, приветствие всё равно дойдёт текстом.
+        if keyboard:
+            log.warning("Приветствие с клавиатурой отклонено (%s), отправляю без кнопок", exc)
+            _reply(send_func, chat_id, text, None)
+        else:
+            raise
 
 
 def handle_update(update, service=None, send=None, answer=None, send_file=None, photo=None):
@@ -526,10 +540,18 @@ def setup_bot():
             }, timeout=15)
             log.info("Меню-кнопка Mini App установлена: %s", app)
         else:
-            log.warning(
-                "Mini App недоступен: задайте WEBAPP_URL=https://<домен>/mini "
-                "или APP_BASE_URL=https://<домен> — кнопка Mini App не устанавливается."
-            )
+            raw = (config.WEBAPP_URL or config.APP_BASE_URL or "").strip()
+            if raw:
+                log.warning(
+                    "Mini App недоступен: WEBAPP_URL/APP_BASE_URL не являются корректным HTTPS-адресом "
+                    "(нужен ASCII-адрес вида https://domain.tld/mini без пробелов, масок и кириллицы). "
+                    "Кнопка Mini App отключена."
+                )
+            else:
+                log.warning(
+                    "Mini App недоступен: задайте WEBAPP_URL=https://<домен>/mini "
+                    "или APP_BASE_URL=https://<домен> — кнопка Mini App не устанавливается."
+                )
     except TelegramApiError as exc:
         log.warning("Не удалось настроить меню бота: %s", exc)
 

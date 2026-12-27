@@ -21,14 +21,13 @@ def esc(value):
 
 
 def _clean_base(base_url):
-    base = (base_url or "").strip().rstrip("/")
-    if base.startswith("http://") or base.startswith("https://"):
-        return base
-    return ""
+    return config.clean_http_url(base_url, allow_local=True)
 
 
 def get_base_url(fallback=""):
-    return config.APP_BASE_URL or config.WEBAPP_URL or _clean_base(fallback)
+    return (config.clean_http_url(config.APP_BASE_URL)
+            or config.clean_http_url(config.WEBAPP_URL)
+            or _clean_base(fallback))
 
 
 def admin_order_url(order, base_url=""):
