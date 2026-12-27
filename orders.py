@@ -276,11 +276,12 @@ def public_order_with_events(order):
 # ---------------------------------------------------------------------------
 
 def _new_order_number(conn):
+    prefix = config.order_prefix() + "-"
     for _ in range(20):
-        number = "SE-" + secrets.token_hex(3).upper()
+        number = prefix + secrets.token_hex(3).upper()
         if not conn.execute("SELECT 1 FROM orders WHERE order_number = ?", (number,)).fetchone():
             return number
-    return "SE-" + secrets.token_hex(4).upper()
+    return prefix + secrets.token_hex(4).upper()
 
 
 def create_order(data, snapshot, ip="", base_url="", telegram_id=None, fee_percent=None):

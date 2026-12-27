@@ -1373,6 +1373,9 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.minutes_label(21), "21 минуту")
         self.assertEqual(config.minutes_label(22), "22 минуты")
         self.assertEqual(config.minutes_label(11), "11 минут")
+        self.assertEqual(config.order_prefix("ShadowEchange"), "SE")
+        self.assertEqual(config.order_prefix("SilentSink Swap"), "SS")
+        self.assertEqual(config.order_prefix("Aurora"), "AU")
 
     def test_banner_default_matches_project_settings(self):
         from scripts import render_bot_art

@@ -133,6 +133,15 @@ def split_brand_name(name):
     return name, ""
 
 
+def order_prefix(name=None):
+    """Префикс номера заявки из названия: ShadowEchange -> SE, SilentSink Swap -> SS."""
+    main, accent = split_brand_name(clean_app_name(name or APP_NAME))
+    letters = (main[:1] + accent[:1]).upper() if accent else main[:2].upper()
+    if len(letters) != 2 or not letters.isalnum():
+        return "SE"
+    return letters
+
+
 def plural_ru(number, forms=("минута", "минуты", "минут")):
     n = abs(int(number)) % 100
     if 11 <= n <= 14:

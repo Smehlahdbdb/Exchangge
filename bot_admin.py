@@ -572,7 +572,7 @@ def handle_text(text, send_func, chat_id, telegram_id):
         return False
     if not state:
         number = raw.upper()
-        if number.startswith("SE-"):
+        if number.startswith(config.order_prefix() + "-") or number.startswith("SE-"):
             found = orders.get_order_by_number(number)
             if found:
                 show_order(send_func, chat_id, found["id"])
