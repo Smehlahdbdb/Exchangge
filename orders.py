@@ -10,6 +10,7 @@ from datetime import timedelta
 import config
 import database
 import notifications
+import runtime_settings
 from constants import (
     ACTIVE_STATUSES, CRYPTO, CRYPTO_IN_DIRECTIONS, DIRECTIONS, FIATS, NETWORKS,
     PRE_SUBMIT_STATUSES, STATUSES, STATUS_GROUPS, TX_HINTS, WALLET_HINTS,
@@ -212,7 +213,7 @@ def decorate_order(order, with_events=False):
     d["crypto_in"] = d["direction"] in CRYPTO_IN_DIRECTIONS
     d["telegram_linked"] = bool(d.get("telegram_id"))
     d["has_proof_file"] = bool(d.get("proof_file"))
-    d["fee_percent_label"] = format_fee_percent(d.get("fee_percent") or config.FEE_PERCENT)
+    d["fee_percent_label"] = format_fee_percent(d.get("fee_percent") or runtime_settings.get_fee_percent())
     if d.get("telegram_id"):
         d["telegram_url"] = f"tg://user?id={d['telegram_id']}"
     else:
@@ -333,7 +334,7 @@ def create_order(data, snapshot, ip="", base_url="", telegram_id=None, fee_perce
     try:
         quote = calculate_quote(
             direction, asset, fiat, data.get("amount"), snapshot,
-            fee_percent=config.FEE_PERCENT if fee_percent is None else fee_percent,
+            fee_percent=runtime_settings.get_fee_percent() if fee_percent is None else fee_percent,
             receive_asset=receive_asset,
         )
     except PricingError as exc:
@@ -446,7 +447,7 @@ def _load_for_update(conn, token):
 
 
 def refresh_quote(token, snapshot, base_url="", fee_percent=None):
-    fee = config.FEE_PERCENT if fee_percent is None else fee_percent
+    fee = runtime_settings.get_fee_percent() if fee_percent is None else fee_percent
     with database.db_session() as conn:
         order = _load_for_update(conn, token)
         if order["status"] not in PRE_SUBMIT_STATUSES:

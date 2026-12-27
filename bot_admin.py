@@ -13,6 +13,7 @@ import notifications
 import orders
 import pricing
 import rates
+import runtime_settings
 import support
 from constants import NETWORKS, PRE_SUBMIT_STATUSES, STATUSES, STATUS_GROUPS
 
@@ -255,8 +256,8 @@ def show_settings(send_func, chat_id):
         "⚙️ <b>Настройки</b>",
         "",
         f"Чат администратора: <code>{esc(admin_chat)}</code>",
-        f"Комиссия: {esc(pricing.format_fee_percent(config.FEE_PERCENT))}%",
-        f"Лимиты: ${esc(pricing._plain(config.MIN_ORDER_USD))} – ${esc(pricing._plain(config.MAX_ORDER_USD))}",
+        f"Комиссия: {esc(pricing.format_fee_percent(runtime_settings.get_fee_percent()))}%",
+        f"Лимиты: ${esc(pricing._plain(runtime_settings.get_min_order_usd()))} – ${esc(pricing._plain(runtime_settings.get_max_order_usd()))}",
         f"Фиксация курса: {esc(config.QUOTE_TTL_MINUTES)} мин",
         "",
         "<b>Адреса приёма криптовалюты</b>",
@@ -282,7 +283,7 @@ def show_rates(send_func, chat_id, service=None):
     except Exception:
         pass
     snap = service.get_snapshot()
-    payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
+    payload = pricing.build_rates_payload(snap, runtime_settings.get_fee_percent())
     source = payload.get("source", {})
     lines = [
         "📈 <b>Курсы и диагностика</b>",

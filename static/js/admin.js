@@ -178,4 +178,27 @@
       });
     });
   });
+
+  /* ---- Кнопки −/+ для спреда и лимитов ---- */
+  Array.prototype.forEach.call(document.querySelectorAll('[data-step-target]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var selector = btn.getAttribute('data-step-target');
+      var input = selector ? document.querySelector(selector) : null;
+      if (!input) return;
+      var stepRaw = String(btn.getAttribute('data-step') || '0').replace(',', '.');
+      var step = parseFloat(stepRaw);
+      if (!isFinite(step)) step = 0;
+      var current = parseFloat(String(input.value || '').replace(',', '.'));
+      if (!isFinite(current)) current = parseFloat(input.getAttribute('min')) || 0;
+      var next = Math.round((current + step) * 1000) / 1000;
+      var min = parseFloat(input.getAttribute('min'));
+      var max = parseFloat(input.getAttribute('max'));
+      if (isFinite(min) && next < min) next = min;
+      if (isFinite(max) && next > max) next = max;
+      var decimals = stepRaw.indexOf('.') !== -1 ? stepRaw.split('.')[1].length : 0;
+      input.value = decimals ? next.toFixed(decimals).replace(/\.?0+$/, '') : String(Math.round(next));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
 })();

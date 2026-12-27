@@ -579,6 +579,8 @@ def build_snapshot(fiat_values, crypto_values, fetched_ts=None, mode="", now_fun
     crypto_live = [a for a in CRYPTO_CODES if crypto[a]["source"] == "live"]
     live_count = len(fiat_live) + len(crypto_live)
     if mode == "live":
+        fiat_other = [c for c in FIAT_CODES if fiat[c]["source"] != "live"]
+        crypto_other = [a for a in CRYPTO_CODES if crypto[a]["source"] != "live"]
         all_live = live_count == TOTAL_RATE_ITEMS
         label = "Актуальные курсы" if all_live else "Актуальные курсы + резерв"
         note = (

@@ -10,6 +10,56 @@
 {% block admin_content %}
 <div class="admin-grid admin-grid-settings">
   <div class="admin-col">
+    <!-- PRICING: SPREAD & LIMITS -->
+    <section class="admin-card" id="pricing">
+      <div class="admin-card-head">
+        <div>
+          <h2>Спред и лимиты сделок</h2>
+          <p>Меняются сразу для сайта, Mini App, бота и новых заявок. Уже созданные заявки сохраняют зафиксированные условия.</p>
+        </div>
+        <span class="badge {{ 'badge-lime' if pricing_settings.is_custom else 'badge-warn' }}">{{ 'задано в админке' if pricing_settings.is_custom else 'по умолчанию' }}</span>
+      </div>
+      <form method="post" action="{{ url_for('admin_settings_pricing') }}" class="admin-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="field-grid">
+          <div class="field field-full">
+            <label for="fee_percent">Спред / комиссия сервиса, %</label>
+            <div class="stepper">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#fee_percent" data-step="-0.5" aria-label="Уменьшить спред на 0,5%">− 0,5%</button>
+              <input id="fee_percent" name="fee_percent" type="number" min="0" max="50" step="0.1" value="{{ pricing_settings.fee_percent_plain }}" required inputmode="decimal">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#fee_percent" data-step="0.5" aria-label="Увеличить спред на 0,5%">+ 0,5%</button>
+            </div>
+            <p class="field-hint">Допустимо от 0 до 50%. Спред уже включён в курс: продажа — базовый курс × (1 − ставка), покупка — базовый курс ÷ (1 − ставка). Больше спред — выгоднее курс для сервиса.</p>
+          </div>
+          <div class="field">
+            <label for="min_order_usd">Минимальная сумма заявки, $</label>
+            <div class="stepper">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#min_order_usd" data-step="-5" aria-label="Уменьшить минимум на 5 долларов">− $5</button>
+              <input id="min_order_usd" name="min_order_usd" type="number" min="1" max="100000000" step="1" value="{{ pricing_settings.min_order_plain }}" required inputmode="decimal">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#min_order_usd" data-step="5" aria-label="Увеличить минимум на 5 долларов">+ $5</button>
+            </div>
+            <p class="field-hint">Эквивалент в долларах. Заявки ниже этой суммы не создаются.</p>
+          </div>
+          <div class="field">
+            <label for="max_order_usd">Максимальная сумма заявки, $</label>
+            <div class="stepper">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#max_order_usd" data-step="-100" aria-label="Уменьшить максимум на 100 долларов">− $100</button>
+              <input id="max_order_usd" name="max_order_usd" type="number" min="1" max="100000000" step="1" value="{{ pricing_settings.max_order_plain }}" required inputmode="decimal">
+              <button type="button" class="btn btn-ghost btn-sm" data-step-target="#max_order_usd" data-step="100" aria-label="Увеличить максимум на 100 долларов">+ $100</button>
+            </div>
+            <p class="field-hint">Должна быть больше минимальной суммы.</p>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить спред и лимиты <span aria-hidden="true">→</span></button>
+      </form>
+      {% if pricing_settings.is_custom %}
+      <form method="post" action="{{ url_for('admin_settings_pricing_reset') }}" class="admin-form" data-confirm="Вернуть спред и лимиты к значениям по умолчанию из config/.env?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-ghost btn-sm" type="submit">Сбросить к значениям по умолчанию</button>
+      </form>
+      {% endif %}
+    </section>
+
     <!-- WALLETS -->
     <section class="admin-card" id="wallets">
       <div class="admin-card-head">
@@ -127,15 +177,25 @@
     <section class="admin-card">
       <div class="admin-card-head">
         <div><h2>Курсы и источник</h2><p>Состояние загрузчика котировок.</p></div>
-        <span class="badge {{ 'badge-lime' if source.all_google else 'badge-warn' }}">{{ source.label }}</span>
+        <span class="badge {{ 'badge-lime' if (source.live_used or source.all_google) else 'badge-warn' }}">{{ source.label }}</span>
       </div>
       <div class="admin-kv"><span>Обновлены</span><b>{{ diag.updated_at|dt }} МСК</b></div>
       <div class="admin-kv"><span>Режим</span><b>{{ source.google_via or diag.mode or '—' }}</b></div>
-      <div class="admin-kv"><span>Из Google Finance</span><b>{{ source.google_count }} / {{ source.total_count }}</b></div>
+      <div class="admin-kv"><span>{% if source.live_used %}Актуальных источников{% else %}Из Google Finance{% endif %}</span><b>{% if source.live_used %}{{ source.live_count }}{% else %}{{ source.google_count }}{% endif %} / {{ source.total_count }}</b></div>
       <div class="admin-kv"><span>Фоновая загрузка</span><b>{{ 'идёт' if diag.refreshing else 'нет' }}</b></div>
 
       <div class="source-lists source-lists-compact">
         <div>
+          {% if source.live_used %}
+          <span class="source-list-title">Фиат · онлайн</span>
+          <div class="chip-row">{% for code in source.fiat_live %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Фиат · резерв</span>
+          <div class="chip-row">{% for code in source.fiat_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Крипта · онлайн</span>
+          <div class="chip-row">{% for code in source.crypto_live %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          <span class="source-list-title">Крипта · резерв</span>
+          <div class="chip-row">{% for code in source.crypto_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          {% else %}
           <span class="source-list-title">Фиат · Google</span>
           <div class="chip-row">{% for code in source.fiat_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
           <span class="source-list-title">Фиат · резерв</span>
@@ -144,6 +204,7 @@
           <div class="chip-row">{% for code in source.crypto_google %}<span class="mini-chip is-google">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
           <span class="source-list-title">Крипта · резерв</span>
           <div class="chip-row">{% for code in source.crypto_other %}<span class="mini-chip is-fallback">{{ code }}</span>{% else %}<span class="mini-chip">нет</span>{% endfor %}</div>
+          {% endif %}
         </div>
       </div>
 
@@ -159,15 +220,15 @@
           <span aria-hidden="true">↻</span> {{ 'Обновление уже идёт…' if diag.refreshing else 'Обновить курсы сейчас' }}
         </button>
       </form>
-      <p class="admin-hint">Полное обновление через Google Finance занимает 30–60 секунд. Страница обновится автоматически, когда новый снимок будет готов.</p>
+      <p class="admin-hint">Обновление занимает несколько секунд (open.er-api.com + CoinGecko, резерв — fawazahmed0/currency-api и Coinlore для GRAM). Страница обновится автоматически, когда новый снимок будет готов.</p>
     </section>
 
     <section class="admin-card" id="rates">
-      <div class="admin-card-head"><div><h2>Курс и лимиты</h2><p>Внутренняя маржа задаётся в <code>.env</code> и уже включена в курс сервиса.</p></div></div>
-      <div class="admin-kv"><span>Маржа в курсе</span><b>{{ site.fee_percent_plain }}%</b></div>
-      <div class="admin-kv"><span>Продажа</span><b>базовый курс × 0,95</b></div>
-      <div class="admin-kv"><span>Покупка</span><b>базовый курс ÷ 0,95</b></div>
-      <div class="admin-kv"><span>Обмен криптовалют</span><b>кросс-курс × 0,95</b></div>
+      <div class="admin-card-head"><div><h2>Курс и лимиты</h2><p>Текущие спред и лимиты. Изменяются в блоке <a class="text-link" href="#pricing">«Спред и лимиты сделок»</a>.</p></div></div>
+      <div class="admin-kv"><span>Спред (маржа) в курсе</span><b>{{ site.fee_percent_plain }}%</b></div>
+      <div class="admin-kv"><span>Продажа</span><b>базовый курс × (1 − {{ site.fee_percent_plain }}%)</b></div>
+      <div class="admin-kv"><span>Покупка</span><b>базовый курс ÷ (1 − {{ site.fee_percent_plain }}%)</b></div>
+      <div class="admin-kv"><span>Обмен криптовалют</span><b>кросс-курс × (1 − {{ site.fee_percent_plain }}%)</b></div>
       <div class="admin-kv"><span>Фиксация курса</span><b>{{ site.quote_ttl_label }}</b></div>
       <div class="admin-kv"><span>Лимит заявки</span><b>${{ site.min_usd }} – ${{ site.max_usd }}</b></div>
       <div class="admin-kv"><span>Максимальный чек</span><b>{{ site.max_receipt_mb }} МБ</b></div>

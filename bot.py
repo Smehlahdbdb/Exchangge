@@ -25,6 +25,7 @@ import notifications
 import orders
 import pricing
 import rates
+import runtime_settings
 from constants import POPULAR_PAIRS, STATUSES
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -226,7 +227,7 @@ def help_text():
         "фиата. После оплаты прикрепите чек.\n\n"
         "<b>3. Обменять криптовалюту</b>\n"
         "Отдайте один актив и получите другой на свой кошелёк.\n\n"
-        f"<b>Лимиты:</b> ${esc(pricing._plain(config.MIN_ORDER_USD))} – ${esc(pricing._plain(config.MAX_ORDER_USD))} за заявку.\n\n"
+        f"<b>Лимиты:</b> ${esc(pricing._plain(runtime_settings.get_min_order_usd()))} – ${esc(pricing._plain(runtime_settings.get_max_order_usd()))} за заявку.\n\n"
         "Если нужна помощь — откройте чат поддержки в Mini App."
     )
 
@@ -234,7 +235,7 @@ def help_text():
 def rates_text(service=None):
     service = service or get_rate_service()
     snap = service.get_snapshot()
-    payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
+    payload = pricing.build_rates_payload(snap, runtime_settings.get_fee_percent())
     lines = [
         f"📈 <b>Курсы {esc(config.APP_NAME)}</b>",
         "Ниже курс сервиса по популярным парам.",

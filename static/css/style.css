@@ -1189,6 +1189,13 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .admin-empty .btn { margin-top: 8px; }
 .admin-sub { display: block; margin-top: 3px; color: var(--muted-2); font-family: var(--font-mono); font-size: 10px; }
 .admin-form { display: flex; flex-direction: column; gap: 14px; }
+.admin-form .stepper { display: flex; align-items: center; gap: 8px; }
+.admin-form .stepper input { flex: 1 1 auto; min-width: 0; text-align: center; font-family: var(--font-mono); font-size: 17px !important; font-weight: 700; }
+.admin-form .stepper .btn { flex: 0 0 auto; white-space: nowrap; min-width: 82px; padding-left: 10px; padding-right: 10px; }
+.admin-form .stepper .btn:active { transform: translateY(1px); }
+@media (max-width: 520px) {
+  .admin-form .stepper .btn { min-width: 64px; font-size: 12px; padding-left: 6px; padding-right: 6px; }
+}
 .admin-form h3 { margin: 0; font-family: var(--font-body); font-size: 14.5px; font-weight: 800; line-height: 1.4; color: #EEF3EF; }
 .admin-form .admin-hint { margin-top: -6px; }
 .admin-form-compact { gap: 11px; }

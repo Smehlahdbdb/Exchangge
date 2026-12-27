@@ -38,7 +38,8 @@ def cmd_refresh_rates(_args):
     if service.diagnostics().get("last_error"):
         print("Последняя ошибка:", service.diagnostics()["last_error"])
     # Короткая проверка расчёта
-    payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
+    import runtime_settings
+    payload = pricing.build_rates_payload(snap, runtime_settings.get_fee_percent())
     if payload:
         pair = payload["pairs"]["USDT"]["RUB"]
         print(f"USDT/RUB: Google {pair['google_rate']} · продажа {pair['sell_rate']} · покупка {pair['buy_rate']}")

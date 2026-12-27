@@ -19,6 +19,7 @@ import geo
 import notifications
 import orders
 import rates
+import runtime_settings
 import security
 try:
     from .helpers import (
@@ -1606,6 +1607,75 @@ class PrivateSiteTest(AppTestCase):
         self.assertIn("Скопировать ссылку", html)
         self.assertNotIn('id="orderLink"', html)
         self.assertIn('data-copy="http://localhost/order/' + data["token"] + '"', html)
+
+
+class AdminPricingSettingsTest(AppTestCase):
+    def test_admin_pricing_controls_and_save(self):
+        self.login_admin()
+        page = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertIn('id="pricing"', page)
+        self.assertIn('data-step-target="#fee_percent"', page)
+        self.assertIn('data-step-target="#min_order_usd"', page)
+        self.assertIn('data-step-target="#max_order_usd"', page)
+        self.assertIn('id="fee_percent" name="fee_percent"', page)
+
+        res = self.post_form("/admin/settings/pricing", {
+            "fee_percent": "8.5", "min_order_usd": "50", "max_order_usd": "5000",
+        })
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("#pricing"))
+
+        page = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertIn("8,5%", page)
+        self.assertIn("$50 – $5000", page)
+        self.assertIn("задано в админке", page)
+
+        terms = self.client.get("/terms").get_data(as_text=True)
+        self.assertIn("$50", terms)
+        self.assertIn("$5000", terms)
+
+        data = self.client.get("/api/rates").get_json()["rates"]
+        self.assertEqual(data["fee_percent"], "8.5")
+        self.assertEqual(data["limits"], {"min_usd": "50", "max_usd": "5000"})
+
+        below = self.post_json("/api/quote", {"direction": "sell", "asset": "USDT", "fiat": "RUB", "amount": "10"}, expect=422)
+        self.assertEqual(below.get_json()["error"]["code"], "amount_below_min")
+        quote = self.post_json("/api/quote", {"direction": "sell", "asset": "USDT", "fiat": "RUB", "amount": "100"}, expect=200)
+        self.assertEqual(quote.get_json()["quote"]["fee_percent"], "8.5")
+        # База 1 USDT = 90 ₽, спред 8.5% → курс продажи 90 × (1 − 0.085) = 82.35
+        self.assertEqual(quote.get_json()["quote"]["customer_rate"], "82.35")
+
+        self.refresh_csrf()
+        order = self.create_order(self.sell_payload(amount="100"))
+        row = self.order_row(order["token"])
+        self.assertEqual(row["fee_percent"], "8.5")
+
+    def test_admin_pricing_validation_and_reset(self):
+        self.login_admin()
+        res = self.post_form("/admin/settings/pricing", {
+            "fee_percent": "60", "min_order_usd": "100", "max_order_usd": "50",
+        })
+        self.assertEqual(res.status_code, 302)
+        page = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertIn("Настройки не сохранены", page)
+        self.assertEqual(runtime_settings.get_fee_percent(), config.FEE_PERCENT)
+        self.assertEqual(runtime_settings.get_min_order_usd(), config.MIN_ORDER_USD)
+        self.assertEqual(runtime_settings.get_max_order_usd(), config.MAX_ORDER_USD)
+
+        self.post_form("/admin/settings/pricing", {
+            "fee_percent": "7,5", "min_order_usd": "30", "max_order_usd": "3000",
+        })
+        self.assertEqual(runtime_settings.get_fee_percent(), Decimal("7.5"))
+        self.assertEqual(runtime_settings.get_min_order_usd(), Decimal("30"))
+        self.assertEqual(runtime_settings.get_max_order_usd(), Decimal("3000"))
+
+        res = self.post_form("/admin/settings/pricing/reset", {})
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(runtime_settings.get_fee_percent(), config.FEE_PERCENT)
+        self.assertEqual(runtime_settings.get_min_order_usd(), config.MIN_ORDER_USD)
+        self.assertEqual(runtime_settings.get_max_order_usd(), config.MAX_ORDER_USD)
+        page = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertNotIn("задано в админке", page)
 
 
 if __name__ == "__main__":

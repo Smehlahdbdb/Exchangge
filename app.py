@@ -24,6 +24,7 @@ import notifications
 import orders
 import pricing
 import rates
+import runtime_settings
 import security
 import support
 from constants import (
@@ -107,6 +108,8 @@ def create_app(test_config=None):
         if support_tg and not support_tg.startswith("@"):
             support_tg = "@" + support_tg
         webapp_url = (app.config.get("WEBAPP_URL") or "").rstrip("/")
+        pricing_cfg = runtime_settings.get_all()
+        fee_percent = pricing_cfg["fee_percent"]
         app_name = config.clean_app_name(config.APP_NAME)
         brand_main, brand_accent = config.split_brand_name(app_name)
         # Если название состоит из нескольких слов, сохраняем пробел между частями логотипа:
@@ -127,13 +130,13 @@ def create_app(test_config=None):
             "support_email": app.config.get("SUPPORT_EMAIL") or "",
             "webapp_url": webapp_url,
             "public_url": (app.config.get("APP_BASE_URL") or webapp_url or "").rstrip("/"),
-            "fee_percent": format_fee_percent(config.FEE_PERCENT),
-            "fee_percent_plain": pricing._plain(config.FEE_PERCENT),
+            "fee_percent": format_fee_percent(fee_percent),
+            "fee_percent_plain": pricing._plain(fee_percent),
             "quote_ttl": config.QUOTE_TTL_MINUTES,
             "quote_ttl_label": config.minutes_label(config.QUOTE_TTL_MINUTES),
             "terms_version": config.TERMS_VERSION,
-            "min_usd": pricing._plain(config.MIN_ORDER_USD),
-            "max_usd": pricing._plain(config.MAX_ORDER_USD),
+            "min_usd": pricing._plain(pricing_cfg["min_order_usd"]),
+            "max_usd": pricing._plain(pricing_cfg["max_order_usd"]),
             "max_receipt_mb": config.MAX_RECEIPT_MB,
             "private_site": bool(app.config.get("PRIVATE_SITE")),
         }
@@ -165,7 +168,7 @@ def create_app(test_config=None):
         }
 
     def _public_rates(snap):
-        payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
+        payload = pricing.build_rates_payload(snap, runtime_settings.get_fee_percent())
         payload["source"] = {
             "label": "Курс сервиса",
             "updated_at": payload.get("updated_at") or snap.get("updated_at") or "",
@@ -474,7 +477,7 @@ def create_app(test_config=None):
     @app.route("/api/rates")
     def api_rates():
         snap = snapshot()
-        payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
+        payload = pricing.build_rates_payload(snap, runtime_settings.get_fee_percent())
         payload["age_seconds"] = int(max(0, time.time() - float(snap.get("fetched_ts") or 0)))
         payload["diagnostics"] = {
             "refreshing": bool(svc().diagnostics().get("refreshing")),
@@ -490,7 +493,7 @@ def create_app(test_config=None):
                 (data.get("direction") or "").lower(),
                 (data.get("asset") or "").upper(),
                 (data.get("fiat") or "").upper(),
-                data.get("amount"), snapshot(), fee_percent=config.FEE_PERCENT,
+                data.get("amount"), snapshot(), fee_percent=runtime_settings.get_fee_percent(),
                 receive_asset=(data.get("receive_asset") or "").upper(),
             )
         except pricing.PricingError as exc:
@@ -506,7 +509,7 @@ def create_app(test_config=None):
         try:
             order = orders.create_order(
                 data, snapshot(), ip=security.client_ip(), base_url=base_url(),
-                telegram_id=telegram_id, fee_percent=config.FEE_PERCENT,
+                telegram_id=telegram_id, fee_percent=runtime_settings.get_fee_percent(),
             )
         except orders.OrderError as exc:
             return api_error(exc)
@@ -523,7 +526,7 @@ def create_app(test_config=None):
     @app.route("/api/orders/<token>/refresh-quote", methods=["POST"])
     def api_order_refresh(token):
         try:
-            order = orders.refresh_quote(token, snapshot(), base_url=base_url(), fee_percent=config.FEE_PERCENT)
+            order = orders.refresh_quote(token, snapshot(), base_url=base_url(), fee_percent=runtime_settings.get_fee_percent())
         except orders.OrderError as exc:
             return api_error(exc)
         return jsonify(ok=True, order=orders.public_order(order))
@@ -872,6 +875,7 @@ def create_app(test_config=None):
             admin_chat=admin_chat, admin_link_url=admin_link_url, env_chat=env_chat,
             admin_login=session.get("admin_login", ""), is_default_password=is_default_password,
             missing_wallets=orders.missing_wallet_settings(),
+            pricing_settings=runtime_settings.get_all(),
             active_admin="settings",
         )
 
@@ -895,6 +899,33 @@ def create_app(test_config=None):
                 orders.set_default_wallet(info["asset"], info["network"], value, conn=conn)
         flash("Адреса для приёма криптовалюты сохранены.", "success")
         return redirect(url_for("admin_settings") + "#wallets")
+
+    @app.route("/admin/settings/pricing", methods=["POST"])
+    @security.admin_required
+    def admin_settings_pricing():
+        try:
+            saved = runtime_settings.set_all(
+                request.form.get("fee_percent"),
+                request.form.get("min_order_usd"),
+                request.form.get("max_order_usd"),
+            )
+        except ValueError as exc:
+            flash("Настройки не сохранены. " + str(exc), "error")
+        else:
+            flash(
+                "Спред и лимиты сохранены: "
+                f"спред {format_fee_percent(saved['fee_percent'])}%, "
+                f"лимиты ${pricing._plain(saved['min_order_usd'])} – ${pricing._plain(saved['max_order_usd'])}.",
+                "success",
+            )
+        return redirect(url_for("admin_settings") + "#pricing")
+
+    @app.route("/admin/settings/pricing/reset", methods=["POST"])
+    @security.admin_required
+    def admin_settings_pricing_reset():
+        runtime_settings.reset_all()
+        flash("Спред и лимиты возвращены к значениям по умолчанию (config/.env).", "success")
+        return redirect(url_for("admin_settings") + "#pricing")
 
     @app.route("/admin/settings/telegram", methods=["POST"])
     @security.admin_required

@@ -9,7 +9,7 @@
 
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 
-import config
+import runtime_settings
 from constants import CRYPTO, FIATS
 
 RATE_PLACES = Decimal("0.000001")
@@ -92,9 +92,9 @@ def _crypto_usd(snapshot, asset):
 def calculate_quote(direction, asset, fiat, raw_amount, snapshot, fee_percent=None,
                     min_usd=None, max_usd=None, receive_asset=None):
     """Возвращает зафиксированный расчёт сделки (все суммы — строки Decimal)."""
-    fee_percent = D(config.FEE_PERCENT if fee_percent is None else fee_percent)
-    min_usd = D(config.MIN_ORDER_USD if min_usd is None else min_usd)
-    max_usd = D(config.MAX_ORDER_USD if max_usd is None else max_usd)
+    fee_percent = D(runtime_settings.get_fee_percent() if fee_percent is None else fee_percent)
+    min_usd = D(runtime_settings.get_min_order_usd() if min_usd is None else min_usd)
+    max_usd = D(runtime_settings.get_max_order_usd() if max_usd is None else max_usd)
     receive_asset = (receive_asset or "").upper()
 
     if direction not in ("sell", "buy", "swap"):
@@ -219,7 +219,7 @@ def calculate_quote(direction, asset, fiat, raw_amount, snapshot, fee_percent=No
 
 def build_rates_payload(snapshot, fee_percent=None):
     """Публичное представление всех курсов для калькулятора и API."""
-    fee_percent = D(config.FEE_PERCENT if fee_percent is None else fee_percent)
+    fee_percent = D(runtime_settings.get_fee_percent() if fee_percent is None else fee_percent)
     ratio = _fee_ratio(fee_percent)
     pairs = {}
     for asset, cinfo in CRYPTO.items():
@@ -299,8 +299,8 @@ def build_rates_payload(snapshot, fee_percent=None):
         "pairs": pairs,
         "swaps": swaps,
         "limits": {
-            "min_usd": _plain(D(config.MIN_ORDER_USD)),
-            "max_usd": _plain(D(config.MAX_ORDER_USD)),
+            "min_usd": _plain(D(runtime_settings.get_min_order_usd())),
+            "max_usd": _plain(D(runtime_settings.get_max_order_usd())),
         },
     }
 
