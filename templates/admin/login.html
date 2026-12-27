@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#050708">
   <meta name="csrf-token" content="{{ csrf_token }}" data-csrf>
-  <title>Вход администратора · ShadowEchange</title>
+  <title>Вход администратора · {{ site.app_name }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
@@ -30,7 +30,7 @@
             <circle cx="12.5" cy="27.5" r="1.6" fill="#3DE8C4"/>
           </svg>
         </span>
-        <span class="brand-word">Shadow<em>Echange</em></span>
+        <span class="brand-word">{{ site.brand_main }}{% if site.brand_accent %}<em>{{ site.brand_accent }}</em>{% endif %}</span>
       </a>
 
       <div class="admin-login-head">
@@ -68,7 +68,7 @@
 
       <div class="admin-login-foot">
         <a class="text-link" href="{{ url_for('index') }}">← Вернуться на сайт</a>
-        <span class="mono">ShadowEchange Admin</span>
+        <span class="mono">{{ site.app_name }} Admin</span>
       </div>
     </div>
   </main>

@@ -2,6 +2,7 @@
 """Конфигурация ShadowEchange. Секреты и параметры читаются из окружения / .env."""
 
 import os
+import re
 import secrets
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -100,7 +101,56 @@ def _fee_from_env():
     return value
 
 
-APP_NAME = "ShadowEchange"
+def clean_app_name(value, default="ShadowEchange"):
+    name = " ".join(str(value or "").split()).strip()
+    return name[:64] or default
+
+
+def split_brand_name(name):
+    """Делит название на две части для двухцветного логотипа: ShadowEchange -> Shadow + Echange.
+
+    Границы — пробел, CamelCase-переход («NovaSwap» -> Nova / Swap) или дефис
+    («Nova-Exchange» -> Nova / Exchange); выбирается ближайшая к середине названия.
+    """
+    name = clean_app_name(name)
+    if name.lower() == "shadowechange":
+        return name[:6], name[6:]
+    candidates = []
+    for match in re.finditer(r"\s+", name):
+        candidates.append((match.start(), match.end()))
+    for match in re.finditer(r"(?<=[a-zа-яё0-9])(?=[A-ZА-ЯЁ])", name):
+        candidates.append((match.start(), match.start()))
+    for match in re.finditer(r"(?<=[^-])-(?=[^-])", name):
+        candidates.append((match.start(), match.end()))
+    if not candidates:
+        return name, ""
+    middle = len(name) / 2
+    start, end = min(candidates, key=lambda pair: abs((pair[0] + pair[1]) / 2 - middle))
+    first = clean_app_name(name[:start], "")
+    second = clean_app_name(name[end:], "")
+    if first and second:
+        return first, second
+    return name, ""
+
+
+def plural_ru(number, forms=("минута", "минуты", "минут")):
+    n = abs(int(number)) % 100
+    if 11 <= n <= 14:
+        return forms[2]
+    n %= 10
+    if n == 1:
+        return forms[0]
+    if 2 <= n <= 4:
+        return forms[1]
+    return forms[2]
+
+
+def minutes_label(number):
+    """21 -> «21 минуту», 15 -> «15 минут» (для фраз «зафиксирован на ...»)."""
+    return f"{int(number)} {plural_ru(number, ('минуту', 'минуты', 'минут'))}"
+
+
+APP_NAME = clean_app_name(env_str("APP_NAME", "ShadowEchange"))
 TERMS_VERSION = env_str("TERMS_VERSION", "2026-12-26")
 
 # Внутренняя маржа уже включена в отображаемый курс.
@@ -129,7 +179,7 @@ WEBAPP_URL = env_str("WEBAPP_URL", "").rstrip("/")
 APP_BASE_URL = env_str("APP_BASE_URL", "").rstrip("/")
 SUPPORT_EMAIL = env_str("SUPPORT_EMAIL", "")
 SUPPORT_TELEGRAM = env_str("SUPPORT_TELEGRAM", "")
-OPERATOR_NAME = env_str("OPERATOR_NAME", "ShadowEchange")
+OPERATOR_NAME = env_str("OPERATOR_NAME", APP_NAME).strip() or APP_NAME
 COOKIE_SECURE = env_bool("COOKIE_SECURE", False)
 MAX_RECEIPT_MB = env_int("MAX_RECEIPT_MB", 5, minimum=1, maximum=15)
 

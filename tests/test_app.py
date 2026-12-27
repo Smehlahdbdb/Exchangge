@@ -8,9 +8,11 @@ import shutil
 import tempfile
 import time
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 import app as app_module
+import config
 import database
 import notifications
 import orders
@@ -1266,7 +1268,128 @@ class SwapAndSupportTest(AppTestCase):
         self.assertEqual(user_notes, 0)
 
 
+class BrandingTest(AppTestCase):
+    def test_custom_app_name_on_site_admin_and_health(self):
+        old_name = config.APP_NAME
+        old_operator = self.app.config.get("OPERATOR_NAME")
+        config.APP_NAME = "Nova Exchange"
+        self.app.config["OPERATOR_NAME"] = "Nova Exchange"
+        try:
+            r = self.client.get("/")
+            self.assertEqual(r.status_code, 200)
+            html = r.get_data(as_text=True)
+            self.assertIn("<title>Обмен — Nova Exchange</title>", html)
+            self.assertIn('<meta property="og:title" content="Nova Exchange — курс на экране">', html)
+            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', html)
+            self.assertNotIn("ShadowEchange", html)
+
+            page = self.client.get("/rules").get_data(as_text=True)
+            self.assertIn("Как проходит обмен в Nova Exchange", page)
+            self.assertNotIn("ShadowEchange", page)
+
+            login = self.client.get("/admin/login").get_data(as_text=True)
+            self.assertIn("<title>Вход администратора · Nova Exchange</title>", login)
+            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', login)
+            self.assertIn("Nova Exchange Admin", login)
+            self.assertNotIn("ShadowEchange", login)
+
+            self.login_admin()
+            admin_page = self.client.get("/admin").get_data(as_text=True)
+            self.assertIn("NOVA EXCHANGE · ADMIN", admin_page)
+            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', admin_page)
+            self.assertNotIn("ShadowEchange", admin_page)
+
+            self.assertEqual(self.client.get("/healthz").get_json()["app"], "Nova Exchange")
+        finally:
+            config.APP_NAME = old_name
+            self.app.config["OPERATOR_NAME"] = old_operator
+
+    def test_custom_app_name_in_order_pages(self):
+        old_name = config.APP_NAME
+        old_operator = self.app.config.get("OPERATOR_NAME")
+        config.APP_NAME = "Nova Exchange"
+        self.app.config["OPERATOR_NAME"] = "Nova Exchange"
+        try:
+            self.refresh_csrf()
+            data = self.create_order(self.sell_payload())
+            order = data["order"]
+            page = self.client.get(f"/order/{data['token']}").get_data(as_text=True)
+            self.assertIn(f"Заявка {order['order_number']} · Nova Exchange", page)
+            self.assertIn("на обмен USDT и RUB в Nova Exchange", page)
+            self.assertNotIn("ShadowEchange", page)
+            mine = self.client.get("/orders").get_data(as_text=True)
+            self.assertIn("<title>Мои заявки — Nova Exchange</title>", mine)
+            self.assertNotIn("ShadowEchange", mine)
+        finally:
+            config.APP_NAME = old_name
+            self.app.config["OPERATOR_NAME"] = old_operator
+
+    def test_quote_ttl_label_matches_config(self):
+        old_ttl = config.QUOTE_TTL_MINUTES
+        config.QUOTE_TTL_MINUTES = 21
+        try:
+            html = self.client.get("/terms").get_data(as_text=True)
+            self.assertIn("Он фиксируется на 21 минуту.", html)
+            self.assertNotIn("на 21 минут.", html)
+        finally:
+            config.QUOTE_TTL_MINUTES = old_ttl
+
+
 class ConfigTest(unittest.TestCase):
+    def test_brand_helpers(self):
+        self.assertEqual(config.clean_app_name("  Nova   Exchange "), "Nova Exchange")
+        self.assertEqual(config.clean_app_name("   "), "ShadowEchange")
+        self.assertEqual(config.clean_app_name("x" * 100), "x" * 64)
+        self.assertEqual(config.split_brand_name("ShadowEchange"), ("Shadow", "Echange"))
+        self.assertEqual(config.split_brand_name("Nova Exchange"), ("Nova", "Exchange"))
+        self.assertEqual(config.split_brand_name("NovaSwap"), ("Nova", "Swap"))
+        self.assertEqual(config.split_brand_name("Nova-Exchange"), ("Nova", "Exchange"))
+        self.assertEqual(config.split_brand_name("Aurora"), ("Aurora", ""))
+        self.assertEqual(config.minutes_label(15), "15 минут")
+        self.assertEqual(config.minutes_label(21), "21 минуту")
+        self.assertEqual(config.minutes_label(22), "22 минуты")
+        self.assertEqual(config.minutes_label(11), "11 минут")
+
+    def test_banner_default_matches_project_settings(self):
+        from scripts import render_bot_art
+        old = (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD)
+        config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES = "ShadowEchange", Decimal("5"), 15
+        config.MIN_ORDER_USD, config.MAX_ORDER_USD = Decimal("20"), Decimal("50000")
+        try:
+            html = render_bot_art.build_banner_html()
+        finally:
+            (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD) = old
+        self.assertIn('<span class="w1">Shadow</span><span class="w2">Echange</span>', html)
+        self.assertIn("5% уже включены в курс", html)
+        self.assertIn("Курс зафиксирован на 15 минут", html)
+        self.assertIn("Лимит $20–$50&nbsp;000", html)
+        self.assertNotIn("12%", html)
+        self.assertNotIn("30 минут", html)
+        self.assertNotIn("{{", html)
+
+    def test_banner_context_follows_config(self):
+        from scripts import render_bot_art
+        old = (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD)
+        config.APP_NAME = "Nova Exchange"
+        config.FEE_PERCENT = Decimal("7.5")
+        config.QUOTE_TTL_MINUTES = 21
+        config.MIN_ORDER_USD = Decimal("10")
+        config.MAX_ORDER_USD = Decimal("250000")
+        try:
+            ctx = render_bot_art.banner_context()
+            html = render_bot_art.build_banner_html()
+        finally:
+            (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD) = old
+        self.assertEqual(ctx["wordmark_lines"], '<span class="w1">Nova</span><span class="w2">Exchange</span>')
+        self.assertEqual(ctx["fee_percent"], "7,5")
+        self.assertEqual(ctx["quote_ttl"], "21 минуту")
+        self.assertEqual(ctx["max_usd"], "250&nbsp;000")
+        self.assertIn("7,5% уже включены в курс", html)
+        self.assertIn("Курс зафиксирован на 21 минуту", html)
+        self.assertIn("Лимит $10–$250&nbsp;000", html)
+        self.assertIn(render_bot_art.FONTS_DIR.as_uri(), html)
+        self.assertNotIn("{{", html)
+
     def test_empty_instance_dir_env_falls_back_to_default(self):
         # Пустое значение SHADOW_INSTANCE_DIR (как в .env.example) не должно превращаться в текущий каталог.
         from pathlib import Path

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>ShadowEchange — баннер для бота</title>
+<title>{{ app_name }} — баннер для бота</title>
 <style>
   @font-face { font-family: "Manrope"; src: url("../static/fonts/manrope-cyrillic.woff2") format("woff2"); font-weight: 200 800; font-display: block; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
   @font-face { font-family: "Manrope"; src: url("../static/fonts/manrope-latin.woff2") format("woff2"); font-weight: 200 800; font-display: block; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -86,7 +86,7 @@
 
   .wordmark {
     margin: 24px 0 0 -8px;
-    font-family: "Unbounded", sans-serif; font-weight: 700; font-size: 134px;
+    font-family: "Unbounded", sans-serif; font-weight: 700; font-size: {{ wordmark_size }}px;
     line-height: .97; letter-spacing: -.058em;
   }
   .wordmark span { display: block; white-space: nowrap; }
@@ -305,14 +305,12 @@
   <!-- левая колонка -->
   <div class="copy">
     <div class="eyebrow">Обмен криптовалюты и фиата</div>
-    <div class="wordmark">
-      <span class="w1">Shadow</span><span class="w2">Echange</span>
-    </div>
+    <div class="wordmark">{{ wordmark_lines }}</div>
     <div class="tagline"><b>Курс на экране.</b> Сделка без лишних шагов.</div>
     <div class="chips">
-      <span class="chip"><i></i>12% уже включены в курс</span>
-      <span class="chip mint"><i></i>Курс зафиксирован на 30 минут</span>
-      <span class="chip dim"><i></i>Лимит $20–$50 000</span>
+      <span class="chip"><i></i>{{ fee_percent }}% уже включены в курс</span>
+      <span class="chip mint"><i></i>Курс зафиксирован на {{ quote_ttl }}</span>
+      <span class="chip dim"><i></i>Лимит ${{ min_usd }}–${{ max_usd }}</span>
     </div>
   </div>
 

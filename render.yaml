@@ -1,0 +1,46 @@
+# Render Blueprint (Infrastructure as Code): https://render.com/docs/blueprint-spec
+# Бесплатный Web Service из Dockerfile.
+#
+# Важно про Free-план Render:
+#   • постоянные диски (disks) на Free недоступны — файловая система эфемерная;
+#   • сервис засыпает после ~15 минут без входящих HTTP-запросов и просыпается при новом;
+#   • пока сервис спит, Telegram-бот (long polling) офлайн.
+# SQLite, чеки, секреты и настройки из админки живут до перезапуска/редеплоя.
+# Для постоянного хранения подключите платный диск (см. закомментированный блок ниже).
+services:
+  - type: web
+    name: shadowechange
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: APP_NAME
+        value: ShadowEchange
+      - key: SHADOW_INSTANCE_DIR
+        value: /data
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_LOGIN
+        value: admin
+      # Значения ниже Render спросит при создании сервиса; можно оставить пустыми
+      # и заполнить позже в Dashboard → Environment.
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        sync: false
+      - key: WEBAPP_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+    # Постоянный диск доступен только на платных инстансах Render:
+    # disk:
+    #   name: shadow-data
+    #   mountPath: /data
+    #   sizeGB: 1

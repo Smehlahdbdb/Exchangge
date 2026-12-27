@@ -349,7 +349,7 @@ def user_status_text(order, event, note="", base_url=""):
     url = public_order_url(order, base_url)
     if url:
         text += f"\n\n🔗 <a href=\"{esc(url)}\">Открыть заявку</a>"
-    return _truncate(text)
+    return _truncate(f"{text}\n\n— {esc(config.APP_NAME)}")
 
 
 def notify_admin_new_order(order, base_url=""):

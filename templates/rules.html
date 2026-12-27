@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Как обменять — ShadowEchange{% endblock %}
-{% block description %}Как проходит обмен в ShadowEchange: курс, сеть, точная сумма, выплата и что делать при ошибке.{% endblock %}
+{% block title %}Как обменять — {{ site.app_name }}{% endblock %}
+{% block description %}Как проходит обмен в {{ site.app_name }}: курс, сеть, точная сумма, выплата и что делать при ошибке.{% endblock %}
 
 {% block content %}
 <section class="section doc-page">
@@ -78,7 +78,7 @@
 
         <h2>6. Курс, лимиты и срок</h2>
         <ul>
-          <li>В заявке фиксируется курс сервиса на {{ site.quote_ttl }} минут.</li>
+          <li>В заявке фиксируется курс сервиса на {{ site.quote_ttl_label }}.</li>
           <li>Если срок истёк до перевода, откройте заявку и обновите курс.</li>
           <li>Минимальная сумма — эквивалент ${{ site.min_usd }}, максимальная — ${{ site.max_usd }}.</li>
           <li>Сетевую комиссию блокчейна оплачивает отправитель. Сумма в заявке должна прийти полностью.</li>

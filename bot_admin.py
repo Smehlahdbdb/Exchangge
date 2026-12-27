@@ -43,7 +43,7 @@ def home_text():
         pending = conn.execute("SELECT COUNT(*) AS c FROM notifications WHERE status = 'pending'").fetchone()["c"]
         failed = conn.execute("SELECT COUNT(*) AS c FROM notifications WHERE status = 'failed'").fetchone()["c"]
     lines = [
-        "⚙️ <b>Админка ShadowEchange</b>",
+        f"⚙️ <b>Админка {esc(config.APP_NAME)}</b>",
         "",
         f"Всего сделок: <b>{stats['total']}</b>",
         f"Сегодня создано: <b>{stats['created_today']}</b> · завершено: <b>{stats['completed_today']}</b>",

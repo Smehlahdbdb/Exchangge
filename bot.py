@@ -175,7 +175,7 @@ def main_menu_keyboard(telegram_id=None, chat_id=None):
 
 def welcome_text():
     return (
-        "👋 <b>Добро пожаловать в ShadowEchange</b>\n\n"
+        f"👋 <b>Добро пожаловать в {esc(config.APP_NAME)}</b>\n\n"
         "Курс на экране. Сделка без лишних шагов.\n\n"
         "• <b>Mini App</b> — заявка, статусы и чат поддержки\n"
         "• <b>Этот бот</b> — уведомления по вашим заявкам\n"
@@ -205,7 +205,7 @@ def rates_text(service=None):
     snap = service.get_snapshot()
     payload = pricing.build_rates_payload(snap, config.FEE_PERCENT)
     lines = [
-        "📈 <b>Курсы ShadowEchange</b>",
+        f"📈 <b>Курсы {esc(config.APP_NAME)}</b>",
         "Ниже курс сервиса по популярным парам.",
         "",
     ]
@@ -552,7 +552,7 @@ def run_bot():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Telegram-бот ShadowEchange")
+    parser = argparse.ArgumentParser(description=f"Telegram-бот {config.APP_NAME}")
     parser.add_argument("--check", action="store_true", help="проверить BOT_TOKEN через getMe и выйти")
     args = parser.parse_args()
     if args.check:

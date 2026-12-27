@@ -198,7 +198,7 @@
           <input id="deposit_address" name="deposit_address" class="mono-input" maxlength="160" required
                  value="{{ order.deposit_address or default_wallet }}" placeholder="Вставьте адрес кошелька" autocomplete="off" spellcheck="false" autocapitalize="off">
           {% if default_wallet %}<p class="field-hint">Адрес по умолчанию для этой пары: <code>{{ default_wallet }}</code></p>{% endif %}
-          {% if st == 'awaiting_tx' %}<p class="field-hint">После смены адреса срок фиксации курса продлится на {{ site.quote_ttl }} минут, клиент получит уведомление.</p>{% endif %}
+          {% if st == 'awaiting_tx' %}<p class="field-hint">После смены адреса срок фиксации курса продлится на {{ site.quote_ttl_label }}, клиент получит уведомление.</p>{% endif %}
         </div>
         <label class="check">
           <input type="checkbox" name="save_default" value="1" {{ 'checked' if not default_wallet or default_wallet == order.deposit_address }}>
@@ -216,7 +216,7 @@
       <form class="admin-form" method="post" action="{{ url_for('admin_order_requisites', order_id=order.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <h3>{{ 'Выдать реквизиты для оплаты фиата' if st == 'awaiting_requisites' else 'Изменить реквизиты для оплаты фиата' }}</h3>
-        <p class="admin-hint">Клиент оплатит <strong>{{ order.amount_send|amount(order.fiat, trim=false) }}</strong>, чтобы получить <strong>{{ order.amount_receive|amount(order.asset) }}</strong>. После сохранения срок фиксации курса продлится на {{ site.quote_ttl }} минут.</p>
+        <p class="admin-hint">Клиент оплатит <strong>{{ order.amount_send|amount(order.fiat, trim=false) }}</strong>, чтобы получить <strong>{{ order.amount_receive|amount(order.asset) }}</strong>. После сохранения срок фиксации курса продлится на {{ site.quote_ttl_label }}.</p>
         <div class="field-grid">
           <div class="field">
             <label for="payment_bank">Банк получателя платежа</label>

@@ -103,9 +103,13 @@ def create_app(test_config=None):
         if support_tg and not support_tg.startswith("@"):
             support_tg = "@" + support_tg
         webapp_url = (app.config.get("WEBAPP_URL") or "").rstrip("/")
+        app_name = config.clean_app_name(config.APP_NAME)
+        brand_main, brand_accent = config.split_brand_name(app_name)
         return {
-            "app_name": config.APP_NAME,
-            "operator_name": app.config.get("OPERATOR_NAME") or config.APP_NAME,
+            "app_name": app_name,
+            "brand_main": brand_main,
+            "brand_accent": brand_accent,
+            "operator_name": app.config.get("OPERATOR_NAME") or app_name,
             "bot_username": bot_username,
             "bot_url": f"https://t.me/{bot_username}" if bot_username else "",
             "support_telegram": support_tg,
@@ -116,6 +120,7 @@ def create_app(test_config=None):
             "fee_percent": format_fee_percent(config.FEE_PERCENT),
             "fee_percent_plain": pricing._plain(config.FEE_PERCENT),
             "quote_ttl": config.QUOTE_TTL_MINUTES,
+            "quote_ttl_label": config.minutes_label(config.QUOTE_TTL_MINUTES),
             "terms_version": config.TERMS_VERSION,
             "min_usd": pricing._plain(config.MIN_ORDER_USD),
             "max_usd": pricing._plain(config.MAX_ORDER_USD),

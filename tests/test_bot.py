@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import bot
+import bot_admin
 import config
 import database
 import notifications
@@ -140,6 +141,16 @@ class BotCommandsTest(BotTestCase):
         self.assertIn("rates", callbacks)
         self.assertIn("orders", callbacks)
 
+    def test_start_uses_photo_in_runtime_mode(self):
+        # Без внедрённого send (как в run_bot) приветствие уходит фотографией, а не текстом.
+        with mock.patch("bot.send_photo", return_value={"message_id": 91}) as photo_send, \
+                mock.patch("bot.send_message") as text_send:
+            self.assertTrue(bot.handle_update(self.message("/start"), service=self.service, answer=self.answer))
+        self.assertEqual(photo_send.call_count, 1)
+        self.assertEqual(text_send.call_count, 0)
+        args = photo_send.call_args[0]
+        self.assertEqual(args[1], str(bot.BOT_BANNER_PATH))
+
     def test_start_photo_failure_falls_back_to_text(self):
         def broken_photo(*args, **kwargs):
             raise bot.TelegramApiError("sendPhoto: fail")
@@ -149,6 +160,19 @@ class BotCommandsTest(BotTestCase):
                                           answer=self.answer, photo=broken_photo))
         self.assertEqual(len(self.sent), 1)
         self.assertIn("Добро пожаловать в ShadowEchange", self.sent[0]["text"])
+
+    def test_custom_app_name_in_bot_texts(self):
+        with mock.patch.object(config, "APP_NAME", "Nova Exchange"):
+            self.handle(self.message("/start"))
+            self.assertIn("Добро пожаловать в Nova Exchange", self.sent[-1]["text"])
+            self.handle(self.callback("rates"))
+            self.assertIn("Курсы Nova Exchange", self.sent[-1]["text"])
+            self.assertIn("Админка Nova Exchange", bot_admin.home_text())
+            self.assertNotIn("ShadowEchange", self.sent[-1]["text"])
+            order = self.make_sell_order()
+            notice = notifications.user_status_text(order, "completed")
+            self.assertIn("Заявка завершена", notice)
+            self.assertTrue(notice.endswith("— Nova Exchange"), notice)
 
     def test_start_with_command_at_bot(self):
         self.handle(self.message("/start@shadow_test_bot"))

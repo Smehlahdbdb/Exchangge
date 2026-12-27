@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Обмен — ShadowEchange{% endblock %}
-{% block description %}Курс на экране. Сделка без лишних шагов. Обмен фиата и криптовалюты в ShadowEchange.{% endblock %}
+{% block title %}Обмен — {{ site.app_name }}{% endblock %}
+{% block description %}Курс на экране. Сделка без лишних шагов. Обмен фиата и криптовалюты в {{ site.app_name }}.{% endblock %}
 
 {% block content %}
 {% set rates = shadow_config.rates %}
@@ -53,7 +53,7 @@
       {% if compact %}
       <div class="eyebrow"><span class="live-dot"></span> КУРС НА ЭКРАНЕ</div>
       <h1>Обмен фиата и криптовалюты</h1>
-      <p class="create-slogan">Сделка без лишних шагов. Курс в заявке фиксируется на {{ site.quote_ttl }} минут.</p>
+      <p class="create-slogan">Сделка без лишних шагов. Курс в заявке фиксируется на {{ site.quote_ttl_label }}.</p>
       {% else %}
       <div class="eyebrow"><span class="live-dot"></span> ШАГ 2</div>
       <h1>Куда отправить</h1>
@@ -173,7 +173,7 @@
           <div class="panel-head">
             <div>
               <h2>Ваш обмен</h2>
-              <p>Курс ещё обновляется. После создания заявки он зафиксируется на {{ site.quote_ttl }} минут.</p>
+              <p>Курс ещё обновляется. После создания заявки он зафиксируется на {{ site.quote_ttl_label }}.</p>
             </div>
           </div>
           <div class="quote-preview" data-quote-preview aria-live="polite">

@@ -8,8 +8,8 @@
 {% set receive_text = order.amount_receive|amount(order.receive_code) %}
 {% set crypto_in = d in ('sell', 'swap') %}
 
-{% block title %}Заявка {{ order.order_number }} · ShadowEchange{% endblock %}
-{% block description %}Статус заявки {{ order.order_number }} на обмен {{ order.asset }} и {{ order.fiat }} в ShadowEchange.{% endblock %}
+{% block title %}Заявка {{ order.order_number }} · {{ site.app_name }}{% endblock %}
+{% block description %}Статус заявки {{ order.order_number }} на обмен {{ order.asset }} и {{ order.fiat }} в {{ site.app_name }}.{% endblock %}
 
 {% block content %}
 <section class="section order-page">
@@ -56,7 +56,7 @@
         <div class="expired-panel" data-expired-panel>
           <div>
             <strong>Срок фиксации курса истёк</strong>
-            <p>Обновите курс по актуальным данным — суммы пересчитаются, а курс снова зафиксируется на {{ site.quote_ttl }} минут.</p>
+            <p>Обновите курс по актуальным данным — суммы пересчитаются, а курс снова зафиксируется на {{ site.quote_ttl_label }}.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-refresh-quote data-endpoint="{{ url_for('api_order_refresh', token=token) }}">Обновить курс</button>
         </div>
@@ -64,7 +64,7 @@
         <div class="expired-panel" data-expired-panel hidden>
           <div>
             <strong>Срок фиксации курса истёк</strong>
-            <p>Обновите курс по актуальным данным — суммы пересчитаются, а курс снова зафиксируется на {{ site.quote_ttl }} минут.</p>
+            <p>Обновите курс по актуальным данным — суммы пересчитаются, а курс снова зафиксируется на {{ site.quote_ttl_label }}.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-refresh-quote data-endpoint="{{ url_for('api_order_refresh', token=token) }}">Обновить курс</button>
         </div>
@@ -345,7 +345,7 @@
           {% endif %}
         </div>
         <div class="notice notice-success">
-          Спасибо, что выбрали ShadowEchange. Если остались вопросы — напишите в поддержку и укажите номер заявки {{ order.order_number }}.
+          Спасибо, что выбрали {{ site.app_name }}. Если остались вопросы — напишите в поддержку и укажите номер заявки {{ order.order_number }}.
         </div>
       </section>
       {% endif %}

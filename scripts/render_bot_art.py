@@ -5,13 +5,18 @@
   • design/bot-avatar.svg  -> static/img/bot-avatar.png (1024x1024) и bot-avatar-512.png
   • design/bot-banner.html -> static/img/bot-banner.png (1600x900)
 
+Баннер — шаблон: название сервиса (APP_NAME), комиссия, срок фиксации курса и
+лимиты подставляются из config.py / переменных окружения при каждом рендере.
+
 Для рендера используется headless Microsoft Edge / Google Chrome (Chromium).
 Запуск:  python scripts/render_bot_art.py
 """
 
 from __future__ import annotations
 
+import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,8 +29,63 @@ except ImportError:  # pragma: no cover
     Image = None
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import config  # noqa: E402
+import pricing  # noqa: E402
+from constants import format_fee_percent  # noqa: E402
+
 DESIGN = ROOT / "design"
 IMG = ROOT / "static" / "img"
+FONTS_DIR = ROOT / "static" / "fonts"
+BASE_WORDMARK_SIZE = 134
+
+
+def format_limit(value) -> str:
+    """'50000' -> '50&nbsp;000' (неразрывный пробел, чтобы число не рвалось)."""
+    text = pricing._plain(value)
+    whole, dot, frac = text.partition(".")
+    sign = ""
+    if whole.startswith("-"):
+        sign, whole = "-", whole[1:]
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    return sign + "&nbsp;".join(groups) + (dot + frac if dot else "")
+
+
+def wordmark_size(main: str, accent: str) -> int:
+    longest = max(len(main or ""), len(accent or ""), 1)
+    return max(34, min(BASE_WORDMARK_SIZE, int(848 / (0.90 * longest))))
+
+
+def banner_context() -> dict:
+    app_name = config.clean_app_name(config.APP_NAME)
+    brand_main, brand_accent = config.split_brand_name(app_name)
+    lines = f'<span class="w1">{html.escape(brand_main)}</span>'
+    if brand_accent:
+        lines += f'<span class="w2">{html.escape(brand_accent)}</span>'
+    ttl = int(config.QUOTE_TTL_MINUTES)
+    return {
+        "app_name": html.escape(app_name),
+        "wordmark_lines": lines,
+        "wordmark_size": wordmark_size(brand_main, brand_accent),
+        "fee_percent": html.escape(format_fee_percent(config.FEE_PERCENT)),
+        "quote_ttl": config.minutes_label(ttl),
+        "min_usd": format_limit(config.MIN_ORDER_USD),
+        "max_usd": format_limit(config.MAX_ORDER_USD),
+    }
+
+
+def build_banner_html() -> str:
+    source = (DESIGN / "bot-banner.html").read_text(encoding="utf-8")
+    context = banner_context()
+    rendered = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(context.get(m.group(1), m.group(0))), source)
+    fonts_uri = FONTS_DIR.as_uri().rstrip("/") + "/"
+    return rendered.replace('url("../static/fonts/', f'url("{fonts_uri}')
 
 EDGE_CANDIDATES = [
     os.environ.get("BROWSER_BIN", ""),
@@ -103,8 +163,10 @@ def main() -> int:
         avatar_out = IMG / "bot-avatar.png"
         render(browser, avatar_html.as_uri(), avatar_out, 1024, 1024, profile)
 
+        banner_html = tmp_dir / "banner.html"
+        banner_html.write_text(build_banner_html(), encoding="utf-8")
         banner_out = IMG / "bot-banner.png"
-        render(browser, (DESIGN / "bot-banner.html").as_uri(), banner_out, 1600, 900, profile)
+        render(browser, banner_html.as_uri(), banner_out, 1600, 900, profile)
 
     if Image is not None:
         with Image.open(avatar_out) as im:

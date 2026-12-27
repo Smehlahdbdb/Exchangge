@@ -421,7 +421,7 @@ def create_order(data, snapshot, ip="", base_url="", telegram_id=None, fee_perce
                 elif status == "awaiting_requisites":
                     message = "Заявка создана. Ожидаем реквизиты для оплаты от администратора."
                 else:
-                    message = f"Заявка создана. Курс зафиксирован на {config.QUOTE_TTL_MINUTES} минут."
+                    message = f"Заявка создана. Курс зафиксирован на {config.minutes_label(config.QUOTE_TTL_MINUTES)}."
                 database.record_event(conn, order_id, status, "client", message)
             break
         except sqlite3.IntegrityError:
