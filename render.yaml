@@ -21,7 +21,7 @@ services:
     autoDeploy: true
     envVars:
       - key: APP_NAME
-        value: ShadowEchange
+        value: SilentSink Swap
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_PASSWORD

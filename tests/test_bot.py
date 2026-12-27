@@ -109,7 +109,7 @@ class BotCommandsTest(BotTestCase):
         self.assertEqual(len(self.sent), 1)
         msg = self.sent[0]
         self.assertEqual(msg["chat_id"], str(TG_ID))
-        self.assertIn("Добро пожаловать в ShadowEchange", msg["text"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", msg["text"])
         self.assertIn("Курс на экране", msg["text"])
         kb = msg["markup"]["inline_keyboard"]
         self.assertEqual(len(kb), 1)
@@ -141,7 +141,7 @@ class BotCommandsTest(BotTestCase):
         self.assertEqual(photos[0]["path"], str(bot.BOT_BANNER_PATH))
         self.assertTrue(bot.BOT_BANNER_PATH.exists())
         self.assertTrue(photos[0]["path"].endswith("bot-banner.png"))
-        self.assertIn("Добро пожаловать в ShadowEchange", photos[0]["caption"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", photos[0]["caption"])
         self.assertIn("Курс на экране", photos[0]["caption"])
         kb = photos[0]["markup"]["inline_keyboard"]
         self.assertEqual(kb, [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]])
@@ -165,7 +165,7 @@ class BotCommandsTest(BotTestCase):
             self.assertTrue(bot.handle_update(update, service=self.service, send=self.send,
                                               answer=self.answer, photo=broken_photo))
         self.assertEqual(len(self.sent), 1)
-        self.assertIn("Добро пожаловать в ShadowEchange", self.sent[0]["text"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[0]["text"])
         self.assertEqual(self.sent[0]["markup"],
                          {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
 
@@ -176,7 +176,7 @@ class BotCommandsTest(BotTestCase):
             self.handle(self.callback("rates"))
             self.assertIn("Курсы Nova Exchange", self.sent[-1]["text"])
             self.assertIn("Админка Nova Exchange", bot_admin.home_text())
-            self.assertNotIn("ShadowEchange", self.sent[-1]["text"])
+            self.assertNotIn("SilentSink Swap", self.sent[-1]["text"])
             order = self.make_sell_order()
             notice = notifications.user_status_text(order, "completed")
             self.assertIn("Заявка завершена", notice)
@@ -227,7 +227,7 @@ class BotCommandsTest(BotTestCase):
         with mock.patch.object(config, "APP_BASE_URL", SITE):
             self.handle(self.message("/rates"))
         text = self.sent[0]["text"]
-        self.assertIn("Курсы ShadowEchange", text)
+        self.assertIn("Курсы SilentSink Swap", text)
         self.assertIn("USDT → RUB", text)
         self.assertIn("Продать:", text)
         self.assertIn("Купить:", text)
@@ -281,7 +281,7 @@ class BotCommandsTest(BotTestCase):
         self.handle(self.message("просто текст"))
         self.assertIn("Выберите действие", self.sent[-1]["text"])
         self.handle(self.message("/rates@shadow_test_bot"))
-        self.assertIn("Курсы ShadowEchange", self.sent[-1]["text"])
+        self.assertIn("Курсы SilentSink Swap", self.sent[-1]["text"])
 
     def test_group_and_empty_updates_ignored(self):
         self.assertFalse(self.handle(self.message("/start", chat_type="group", chat_id=-100500)))
@@ -312,7 +312,7 @@ class BotCommandsTest(BotTestCase):
                             for btn in row:
                                 self.assertNotIn("web_app", btn)
                     self.handle(self.message("/start"))
-                    self.assertIn("Добро пожаловать в ShadowEchange", self.sent[-1]["text"])
+                    self.assertIn("Добро пожаловать в SilentSink Swap", self.sent[-1]["text"])
                     markup = self.sent[-1]["markup"]
                     if markup:
                         for row in markup["inline_keyboard"]:
@@ -351,7 +351,7 @@ class BotCommandsTest(BotTestCase):
                                               answer=self.answer, photo=broken_photo))
         self.assertEqual(len(sent), 1)
         self.assertIsNone(sent[0]["markup"])
-        self.assertIn("Добро пожаловать в ShadowEchange", sent[0]["text"])
+        self.assertIn("Добро пожаловать в SilentSink Swap", sent[0]["text"])
 
 
 class BotDeepLinkTest(BotTestCase):
@@ -408,14 +408,14 @@ class BotDeepLinkTest(BotTestCase):
 
         buy = self.make_buy_order()
         buy = orders.admin_set_requisites(buy["id"], {
-            "payment_bank": "Сбербанк", "payment_recipient": "ShadowEchange",
+            "payment_bank": "Сбербанк", "payment_recipient": "SilentSink Swap",
             "payment_details": "2202 2000 0000 1234", "payment_note": "Комментарий",
         })
         text = bot.order_summary_text(buy)
         self.assertIn("Оплатите:", text)
         self.assertIn("7\u00a0920 ₽", text)
         self.assertIn("Сбербанк", text)
-        self.assertIn("ShadowEchange", text)
+        self.assertIn("SilentSink Swap", text)
         self.assertIn("2202 2000 0000 1234", text)
         self.assertIn("Комментарий", text)
         self.assertIn(USDT_TRC20_WALLET, text)
@@ -458,7 +458,7 @@ class BotCallbackTest(BotTestCase):
     def test_callbacks_rates_orders_help(self):
         self.handle(self.callback("rates"))
         self.assertEqual(self.answers, [("cb-1", "")])
-        self.assertIn("Курсы ShadowEchange", self.sent[0]["text"])
+        self.assertIn("Курсы SilentSink Swap", self.sent[0]["text"])
         self.assertEqual(self.sent[0]["chat_id"], str(TG_ID))
 
         self.handle(self.callback("orders"))
@@ -622,7 +622,7 @@ class BotAdminTest(BotTestCase):
         order = self.make_sell_order()
         self.handle(self.message("/admin", user_id=self.ADMIN_ID))
         text = self.sent[-1]["text"]
-        self.assertIn("Админка ShadowEchange", text)
+        self.assertIn("Админка SilentSink Swap", text)
         self.assertIn("Требуют внимания", text)
         callbacks = [btn.get("callback_data") for row in self.sent[-1]["markup"]["inline_keyboard"] for btn in row]
         self.assertIn("al:attention:0", callbacks)

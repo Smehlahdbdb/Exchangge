@@ -102,7 +102,7 @@ def _fee_from_env():
     return value
 
 
-def clean_app_name(value, default="ShadowEchange"):
+def clean_app_name(value, default="SilentSink Swap"):
     name = " ".join(str(value or "").split()).strip()
     return name[:64] or default
 
@@ -116,13 +116,15 @@ def split_brand_name(name):
     name = clean_app_name(name)
     if name.lower() == "shadowechange":
         return name[:6], name[6:]
-    candidates = []
+    # Сначала границы по пробелу/дефису (SilentSink Swap -> SilentSink / Swap, Nova-Exchange -> Nova / Exchange),
+    # и только если их нет — CamelCase (NovaSwap -> Nova / Swap).
+    word_candidates = []
     for match in re.finditer(r"\s+", name):
-        candidates.append((match.start(), match.end()))
-    for match in re.finditer(r"(?<=[a-zа-яё0-9])(?=[A-ZА-ЯЁ])", name):
-        candidates.append((match.start(), match.start()))
+        word_candidates.append((match.start(), match.end()))
     for match in re.finditer(r"(?<=[^-])-(?=[^-])", name):
-        candidates.append((match.start(), match.end()))
+        word_candidates.append((match.start(), match.end()))
+    camel_candidates = [(m.start(), m.start()) for m in re.finditer(r"(?<=[a-zа-яё0-9])(?=[A-ZА-ЯЁ])", name)]
+    candidates = word_candidates or camel_candidates
     if not candidates:
         return name, ""
     middle = len(name) / 2
@@ -160,7 +162,7 @@ def minutes_label(number):
     return f"{int(number)} {plural_ru(number, ('минуту', 'минуты', 'минут'))}"
 
 
-APP_NAME = clean_app_name(env_str("APP_NAME", "ShadowEchange"))
+APP_NAME = clean_app_name(env_str("APP_NAME", "SilentSink Swap"))
 TERMS_VERSION = env_str("TERMS_VERSION", "2026-12-26")
 
 # Внутренняя маржа уже включена в отображаемый курс.

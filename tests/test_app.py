@@ -149,7 +149,7 @@ class PublicPagesTest(AppTestCase):
         self.assertEqual(self.client.get("/mini").status_code, 200)
         self.assertEqual(resp.status_code, 200)
         html = resp.get_data(as_text=True)
-        self.assertIn("ShadowEchange", html)
+        self.assertIn("SilentSink Swap", html)
         self.assertIn("курс на экране", html.lower())
         self.assertIn("Обмен фиата и криптовалюты", html)
         self.assertIn("ticker", html)
@@ -185,7 +185,7 @@ class PublicPagesTest(AppTestCase):
             with self.subTest(path=path):
                 r = self.client.get(path)
                 self.assertEqual(r.status_code, 200, path)
-                self.assertIn("ShadowEchange", r.get_data(as_text=True))
+                self.assertIn("SilentSink Swap", r.get_data(as_text=True))
 
     def test_default_tab_is_crypto_swap(self):
         html = self.client.get("/").get_data(as_text=True)
@@ -225,7 +225,7 @@ class PublicPagesTest(AppTestCase):
         self.assertEqual(r.status_code, 200)
         data = r.get_json()
         self.assertTrue(data["ok"])
-        self.assertEqual(data["app"], "ShadowEchange")
+        self.assertEqual(data["app"], "SilentSink Swap")
         self.assertTrue(data["rates_updated_at"])
 
         r = self.client.get("/api/rates")
@@ -314,7 +314,7 @@ class SellFlowTest(AppTestCase):
         self.assertTrue(data["ok"])
         token = data["token"]
         order = data["order"]
-        self.assertRegex(order["order_number"], r"^SE-[0-9A-F]{6}$")
+        self.assertRegex(order["order_number"], r"^SS-[0-9A-F]{6}$")
         self.assertEqual(order["status"], "awaiting_address")
         self.assertEqual(order["amount_send"], "100")
         self.assertEqual(order["amount_receive"], "8550")
@@ -702,14 +702,14 @@ class BuyFlowTest(AppTestCase):
         # Админ выдаёт реквизиты.
         self.login_admin()
         r = self.post_form(f"/admin/orders/{oid}/requisites", {
-            "payment_bank": "Сбербанк", "payment_recipient": "ShadowEchange",
+            "payment_bank": "Сбербанк", "payment_recipient": "SilentSink Swap",
             "payment_details": "2202 2000 0000 1234", "payment_note": "Без комментария в платеже",
         })
         self.assertEqual(r.status_code, 302)
         row = self.order_row(token)
         self.assertEqual(row["status"], "awaiting_fiat_payment")
         self.assertEqual(row["payment_bank"], "Сбербанк")
-        self.assertEqual(row["payment_recipient"], "ShadowEchange")
+        self.assertEqual(row["payment_recipient"], "SilentSink Swap")
         self.assertEqual(row["payment_details"], "2202 2000 0000 1234")
         self.assertEqual(row["payment_amount"], "7920")
         self.assertEqual(row["payment_note"], "Без комментария в платеже")
@@ -818,7 +818,7 @@ class BuyFlowTest(AppTestCase):
         oid = self.order_row(token)["id"]
         self.login_admin()
         self.post_form(f"/admin/orders/{oid}/requisites", {
-            "payment_bank": "Сбербанк", "payment_recipient": "ShadowEchange", "payment_details": "2202200000001234",
+            "payment_bank": "Сбербанк", "payment_recipient": "SilentSink Swap", "payment_details": "2202200000001234",
         })
         self.assertEqual(self.order_row(token)["status"], "awaiting_fiat_payment")
         # USDT ERC20: чек в формате PDF принимается, если начинается с %PDF-.
@@ -845,7 +845,7 @@ class BuyFlowTest(AppTestCase):
         oid = self.order_row(token)["id"]
         self.login_admin()
         self.post_form(f"/admin/orders/{oid}/requisites", {
-            "payment_bank": "Сбербанк", "payment_recipient": "ShadowEchange", "payment_details": "2202200000001234",
+            "payment_bank": "Сбербанк", "payment_recipient": "SilentSink Swap", "payment_details": "2202200000001234",
         })
         with database.db_session() as conn:
             conn.execute("UPDATE orders SET quote_expires_at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (oid,))
@@ -1305,23 +1305,23 @@ class BrandingTest(AppTestCase):
             self.assertIn("<title>Обмен — Nova Exchange</title>", html)
             self.assertIn('<meta property="og:title" content="Nova Exchange — курс на экране">', html)
             self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', html)
-            self.assertNotIn("ShadowEchange", html)
+            self.assertNotIn("SilentSink Swap", html)
 
             page = self.client.get("/rules").get_data(as_text=True)
             self.assertIn("Как проходит обмен в Nova Exchange", page)
-            self.assertNotIn("ShadowEchange", page)
+            self.assertNotIn("SilentSink Swap", page)
 
             login = self.client.get("/admin/login").get_data(as_text=True)
             self.assertIn("<title>Вход администратора · Nova Exchange</title>", login)
             self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', login)
             self.assertIn("Nova Exchange Admin", login)
-            self.assertNotIn("ShadowEchange", login)
+            self.assertNotIn("SilentSink Swap", login)
 
             self.login_admin()
             admin_page = self.client.get("/admin").get_data(as_text=True)
             self.assertIn("NOVA EXCHANGE · ADMIN", admin_page)
             self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', admin_page)
-            self.assertNotIn("ShadowEchange", admin_page)
+            self.assertNotIn("SilentSink Swap", admin_page)
 
             self.assertEqual(self.client.get("/healthz").get_json()["app"], "Nova Exchange")
         finally:
@@ -1340,10 +1340,10 @@ class BrandingTest(AppTestCase):
             page = self.client.get(f"/order/{data['token']}").get_data(as_text=True)
             self.assertIn(f"Заявка {order['order_number']} · Nova Exchange", page)
             self.assertIn("на обмен USDT и RUB в Nova Exchange", page)
-            self.assertNotIn("ShadowEchange", page)
+            self.assertNotIn("SilentSink Swap", page)
             mine = self.client.get("/orders").get_data(as_text=True)
             self.assertIn("<title>Мои заявки — Nova Exchange</title>", mine)
-            self.assertNotIn("ShadowEchange", mine)
+            self.assertNotIn("SilentSink Swap", mine)
         finally:
             config.APP_NAME = old_name
             self.app.config["OPERATOR_NAME"] = old_operator
@@ -1362,7 +1362,7 @@ class BrandingTest(AppTestCase):
 class ConfigTest(unittest.TestCase):
     def test_brand_helpers(self):
         self.assertEqual(config.clean_app_name("  Nova   Exchange "), "Nova Exchange")
-        self.assertEqual(config.clean_app_name("   "), "ShadowEchange")
+        self.assertEqual(config.clean_app_name("   "), "SilentSink Swap")
         self.assertEqual(config.clean_app_name("x" * 100), "x" * 64)
         self.assertEqual(config.split_brand_name("ShadowEchange"), ("Shadow", "Echange"))
         self.assertEqual(config.split_brand_name("Nova Exchange"), ("Nova", "Exchange"))
@@ -1397,13 +1397,13 @@ class ConfigTest(unittest.TestCase):
     def test_banner_default_matches_project_settings(self):
         from scripts import render_bot_art
         old = (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD)
-        config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES = "ShadowEchange", Decimal("5"), 15
+        config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES = "SilentSink Swap", Decimal("5"), 15
         config.MIN_ORDER_USD, config.MAX_ORDER_USD = Decimal("20"), Decimal("50000")
         try:
             html = render_bot_art.build_banner_html()
         finally:
             (config.APP_NAME, config.FEE_PERCENT, config.QUOTE_TTL_MINUTES, config.MIN_ORDER_USD, config.MAX_ORDER_USD) = old
-        self.assertIn('<span class="w1">Shadow</span><span class="w2">Echange</span>', html)
+        self.assertIn('<span class="w1">SilentSink</span><span class="w2">Swap</span>', html)
         self.assertIn("5% уже включены в курс", html)
         self.assertIn("Курс зафиксирован на 15 минут", html)
         self.assertIn("Лимит $20–$50&nbsp;000", html)
