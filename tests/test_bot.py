@@ -104,20 +104,25 @@ class BotTestCase(unittest.TestCase):
 
 class BotCommandsTest(BotTestCase):
     def test_start_welcome(self):
-        self.assertTrue(self.handle(self.message("/start")))
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.assertTrue(self.handle(self.message("/start")))
         self.assertEqual(len(self.sent), 1)
         msg = self.sent[0]
         self.assertEqual(msg["chat_id"], str(TG_ID))
         self.assertIn("Добро пожаловать в ShadowEchange", msg["text"])
         self.assertIn("Курс на экране", msg["text"])
         kb = msg["markup"]["inline_keyboard"]
-        callbacks = [btn.get("callback_data") for row in kb for btn in row]
-        self.assertIn("rates", callbacks)
-        self.assertIn("orders", callbacks)
-        self.assertIn("help", callbacks)
-        # Без настроенного домена URL-кнопок нет.
-        urls = [btn.get("url") for row in kb for btn in row if btn.get("url")]
-        self.assertEqual(urls, [])
+        self.assertEqual(len(kb), 1)
+        self.assertEqual(len(kb[0]), 1)
+        btn = kb[0][0]
+        self.assertEqual(btn["text"], "🚀 Открыть Mini App")
+        self.assertEqual(btn["web_app"]["url"], SITE + "/mini")
+        self.assertNotIn("callback_data", btn)
+        self.assertNotIn("url", btn)
+
+    def test_start_without_urls_has_no_extra_buttons(self):
+        self.handle(self.message("/start"))
+        self.assertIsNone(self.sent[0]["markup"])
 
     def test_start_photo_banner(self):
         photos = []
@@ -127,8 +132,9 @@ class BotCommandsTest(BotTestCase):
             return {"message_id": 90}
 
         update = self.message("/start")
-        self.assertTrue(bot.handle_update(update, service=self.service, send=self.send,
-                                          answer=self.answer, photo=fake_photo))
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.assertTrue(bot.handle_update(update, service=self.service, send=self.send,
+                                              answer=self.answer, photo=fake_photo))
         self.assertEqual(self.sent, [])
         self.assertEqual(len(photos), 1)
         self.assertEqual(photos[0]["chat_id"], str(TG_ID))
@@ -137,9 +143,8 @@ class BotCommandsTest(BotTestCase):
         self.assertTrue(photos[0]["path"].endswith("bot-banner.png"))
         self.assertIn("Добро пожаловать в ShadowEchange", photos[0]["caption"])
         self.assertIn("Курс на экране", photos[0]["caption"])
-        callbacks = [btn.get("callback_data") for row in photos[0]["markup"]["inline_keyboard"] for btn in row]
-        self.assertIn("rates", callbacks)
-        self.assertIn("orders", callbacks)
+        kb = photos[0]["markup"]["inline_keyboard"]
+        self.assertEqual(kb, [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]])
 
     def test_start_uses_photo_in_runtime_mode(self):
         # Без внедрённого send (как в run_bot) приветствие уходит фотографией, а не текстом.
@@ -156,10 +161,13 @@ class BotCommandsTest(BotTestCase):
             raise bot.TelegramApiError("sendPhoto: fail")
 
         update = self.message("/start")
-        self.assertTrue(bot.handle_update(update, service=self.service, send=self.send,
-                                          answer=self.answer, photo=broken_photo))
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.assertTrue(bot.handle_update(update, service=self.service, send=self.send,
+                                              answer=self.answer, photo=broken_photo))
         self.assertEqual(len(self.sent), 1)
         self.assertIn("Добро пожаловать в ShadowEchange", self.sent[0]["text"])
+        self.assertEqual(self.sent[0]["markup"],
+                         {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
 
     def test_custom_app_name_in_bot_texts(self):
         with mock.patch.object(config, "APP_NAME", "Nova Exchange"):
@@ -179,33 +187,45 @@ class BotCommandsTest(BotTestCase):
         self.assertIn("Добро пожаловать", self.sent[0]["text"])
 
     def test_menu_with_site_and_webapp_urls(self):
+        # Пользователю — только одна кнопка открытия Mini App.
         with mock.patch.object(config, "APP_BASE_URL", SITE), mock.patch.object(config, "WEBAPP_URL", ""):
             kb = bot.main_menu_keyboard()["inline_keyboard"]
-        self.assertEqual(kb[0][0]["url"], SITE)
-        self.assertEqual(kb[0][0]["text"], "🌐 Открыть сайт")
-        urls = [btn.get("url") for row in kb for btn in row if btn.get("url")]
-        self.assertIn(SITE + "/rules", urls)
+        self.assertEqual(kb, [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]])
 
         with mock.patch.object(config, "APP_BASE_URL", SITE), \
                 mock.patch.object(config, "WEBAPP_URL", "https://shadow.example/mini"):
             kb = bot.main_menu_keyboard()["inline_keyboard"]
-        self.assertEqual(kb[0][0]["web_app"]["url"], "https://shadow.example/mini")
-        self.assertIn("Mini App", kb[0][0]["text"])
+        self.assertEqual(kb, [[{"text": "🚀 Открыть Mini App",
+                                 "web_app": {"url": "https://shadow.example/mini"}}]])
 
-        # Не-HTTPS WEBAPP_URL не используется для web_app, но может быть базой для ссылок.
+        # Не-HTTPS WEBAPP_URL не используется для web_app; без HTTPS остаётся одна кнопка на сайт.
         with mock.patch.object(config, "APP_BASE_URL", ""), \
                 mock.patch.object(config, "WEBAPP_URL", "http://shadow.example/mini"):
             kb = bot.main_menu_keyboard()["inline_keyboard"]
-        self.assertFalse(any("web_app" in btn for row in kb for btn in row))
-        self.assertEqual(kb[0][0]["url"], "http://shadow.example/mini")
+        self.assertEqual(kb, [[{"text": "🌐 Открыть сайт", "url": "http://shadow.example/mini"}]])
 
-        # Без адресов — только callback-кнопки.
+        # Без адресов клавиатуры нет — лишних кнопок тоже.
         with mock.patch.object(config, "APP_BASE_URL", ""), mock.patch.object(config, "WEBAPP_URL", ""):
-            kb = bot.main_menu_keyboard()["inline_keyboard"]
-        self.assertFalse(any("web_app" in btn or "url" in btn for row in kb for btn in row))
+            self.assertIsNone(bot.main_menu_keyboard())
+
+    def test_admin_menu_keeps_full_controls(self):
+        database.set_setting("telegram_admin_id", str(TG_ID))
+        with mock.patch.object(config, "APP_BASE_URL", SITE), \
+                mock.patch.object(config, "WEBAPP_URL", "https://shadow.example/mini"):
+            user_kb = bot.main_menu_keyboard(OTHER_ID)["inline_keyboard"]
+            admin_kb = bot.main_menu_keyboard(TG_ID)["inline_keyboard"]
+        self.assertEqual(len(user_kb), 1)
+        self.assertEqual(len(user_kb[0]), 1)
+        callbacks = [btn.get("callback_data") for row in admin_kb for btn in row if btn.get("callback_data")]
+        self.assertIn("rates", callbacks)
+        self.assertIn("orders", callbacks)
+        self.assertIn("help", callbacks)
+        self.assertIn("a", callbacks)
+        self.assertEqual(admin_kb[0][0]["web_app"]["url"], "https://shadow.example/mini")
 
     def test_rates_command(self):
-        self.handle(self.message("/rates"))
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.handle(self.message("/rates"))
         text = self.sent[0]["text"]
         self.assertIn("Курсы ShadowEchange", text)
         self.assertIn("USDT → RUB", text)
@@ -215,7 +235,8 @@ class BotCommandsTest(BotTestCase):
         self.assertIn("85,5", text)
         self.assertNotIn("Google Finance", text)
         self.assertNotIn("12%", text)
-        self.assertIn("inline_keyboard", self.sent[0]["markup"])
+        self.assertEqual(self.sent[0]["markup"],
+                         {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
 
     def test_rates_text_shows_actual_source(self):
         snap = rates.build_snapshot(
@@ -228,11 +249,11 @@ class BotCommandsTest(BotTestCase):
         self.assertNotIn("Google Finance", text)
 
     def test_orders_command_empty_and_filled(self):
-        self.handle(self.message("/orders"))
+        with mock.patch.object(config, "APP_BASE_URL", SITE):
+            self.handle(self.message("/orders"))
         self.assertIn("нет заявок", self.sent[0]["text"])
-        kb = self.sent[0]["markup"]["inline_keyboard"]
-        self.assertFalse(any(btn.get("callback_data", "").startswith("ord:") or btn.get("url")
-                             for row in kb for btn in row))
+        self.assertEqual(self.sent[0]["markup"],
+                         {"inline_keyboard": [[{"text": "🚀 Открыть Mini App", "web_app": {"url": SITE + "/mini"}}]]})
 
         order = self.make_sell_order()
         orders.link_order_to_telegram(order["public_token"], TG_ID)

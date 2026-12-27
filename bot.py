@@ -144,15 +144,42 @@ def base_url():
 
 
 def webapp_url():
-    url = (config.WEBAPP_URL or "").rstrip("/")
-    return url if url.startswith("https://") else ""
+    url = (config.WEBAPP_URL or "").strip().rstrip("/")
+    if url.lower().startswith("https://"):
+        return url
+    # Если задан только HTTPS-адрес сайта, Mini App открывается по /mini.
+    base = (config.APP_BASE_URL or "").strip().rstrip("/")
+    if base.lower().startswith("https://"):
+        return base + "/mini"
+    return ""
 
 
 # ---------------------------------------------------------------------------
 # Клавиатуры и тексты
 # ---------------------------------------------------------------------------
 
+def launch_button():
+    """Единственная кнопка запуска: Mini App, а без него — сайт."""
+    app = webapp_url()
+    if app:
+        return {"text": "🚀 Открыть Mini App", "web_app": {"url": app}}
+    base = base_url()
+    if base:
+        return {"text": "🌐 Открыть сайт", "url": base}
+    return None
+
+
+def start_keyboard():
+    """Клавиатура приветствия: ровно одна кнопка — открыть Mini App."""
+    button = launch_button()
+    return {"inline_keyboard": [[button]]} if button else None
+
+
 def main_menu_keyboard(telegram_id=None, chat_id=None):
+    # Обычным пользователям — только запуск Mini App, без лишних пунктов.
+    if not bot_admin.is_admin(telegram_id, chat_id):
+        return start_keyboard()
+    # Администратору — полное меню с админкой.
     base = base_url()
     app = webapp_url()
     keyboard = []
@@ -168,8 +195,7 @@ def main_menu_keyboard(telegram_id=None, chat_id=None):
     if base:
         row.append({"text": "📜 Правила", "url": base + "/rules"})
     keyboard.append(row)
-    if bot_admin.is_admin(telegram_id, chat_id):
-        keyboard.append([{"text": "⚙️ Админка сделок", "callback_data": "a"}])
+    keyboard.append([{"text": "⚙️ Админка сделок", "callback_data": "a"}])
     return {"inline_keyboard": keyboard}
 
 
@@ -180,7 +206,7 @@ def welcome_text():
         "• <b>Mini App</b> — заявка, статусы и чат поддержки\n"
         "• <b>Этот бот</b> — уведомления по вашим заявкам\n"
         "• Каждая сделка проверяется администратором вручную\n\n"
-        "Выберите действие ниже."
+        "Нажмите кнопку ниже, чтобы открыть Mini App."
     )
 
 
@@ -348,7 +374,7 @@ def _handle_start(send_func, chat_id, tg_id, payload, photo_func=None):
             _reply(send_func, chat_id, "⚠️ Код привязки недействителен или устарел. "
                                        "Возьмите новую ссылку в админке: Настройки → Telegram.")
         return
-    keyboard = main_menu_keyboard(tg_id, chat_id)
+    keyboard = start_keyboard()
     # В «боевом» режиме приветствие приходит открыткой с логотипом; если фото не ушло — обычный текст.
     if photo_func is not None:
         try:
@@ -500,7 +526,10 @@ def setup_bot():
             }, timeout=15)
             log.info("Меню-кнопка Mini App установлена: %s", app)
         else:
-            log.info("WEBAPP_URL не задан или не HTTPS — кнопка Mini App не устанавливается.")
+            log.warning(
+                "Mini App недоступен: задайте WEBAPP_URL=https://<домен>/mini "
+                "или APP_BASE_URL=https://<домен> — кнопка Mini App не устанавливается."
+            )
     except TelegramApiError as exc:
         log.warning("Не удалось настроить меню бота: %s", exc)
 
