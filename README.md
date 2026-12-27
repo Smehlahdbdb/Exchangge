@@ -14,7 +14,7 @@
 
 ## Что умеет сервис
 
-- Направления: продать криптовалюту, купить криптовалюту, обменять криптовалюту.
+- Направления: продать криптовалюту, купить криптовалюту, обменять криптовалюту. Mini App и главная сайта по умолчанию открываются на вкладке **«Крипто-обмен»** (USDT → BTC); явный параметр `?direction=sell|buy|swap` сохраняется.
 - Активы: USDT (TRC20, TON, ERC20, BEP20), BTC, ETH, GRAM, TRX, SOL, BNB, XMR, ZEC, LTC.
 - Фиат СНГ: RUB, KZT, BYN, UAH, UZS, KGS, TJS, TMT, AZN, AMD, GEL, MDL.
 - В заявке показывается курс сервиса. Он фиксируется на 15 минут (`QUOTE_TTL_MINUTES`).
@@ -127,23 +127,19 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 
 ### Переменные окружения
 
-Обязательные для продакшена:
+Всё, что не нужно менять, уже зашито в `config.py` и `Dockerfile`: в образе — `HOST=0.0.0.0`, `PORT=8000`, `COOKIE_SECURE=1`, `SHADOW_INSTANCE_DIR=/data`; в `config.py` — `APP_NAME=ShadowEchange`, `ADMIN_LOGIN=admin`, `FEE_PERCENT=5`, `QUOTE_TTL_MINUTES=15`, лимиты `$20–$50 000`, `MAX_RECEIPT_MB=5`, `GEO_DEFAULT_FIAT=1`, параметры обновления курсов и `RATE_*`. В панели хостинга достаточно задать минимум:
 
 | Переменная | Пример | Зачем |
 |---|---|---|
-| `APP_NAME` | `ShadowEchange` | Название сервиса на сайте, в админке, боте и уведомлениях |
-| `SECRET_KEY` | случайная строка | Подпись сессий Flask; без неё ключ создаётся в `/data/secret.key` |
-| `ADMIN_LOGIN`, `ADMIN_PASSWORD` | `admin`, свой пароль | Создаются при первой инициализации БД |
-| `COOKIE_SECURE` | `1` | Cookie сессии только по HTTPS |
-| `SHADOW_INSTANCE_DIR` | `/data` | Каталог SQLite, чеков, кэша и ключа (в образе уже `/data`) |
-| `BOT_TOKEN`, `BOT_USERNAME` | из @BotFather | Запуск бота и ссылки на него |
-| `WEBAPP_URL` | `https://домен/mini` | Кнопка Mini App в боте и ссылка в шапке |
-| `APP_BASE_URL` | `https://домен` | Абсолютные ссылки в уведомлениях и админ-фиде |
-| `PRIVATE_SITE` | `1` | Закрывает сайт и API: только Telegram Mini App и/или пароль (см. ниже) |
-| `ACCESS_PASSWORD` | свой пароль | Вход на закрытый сайт из обычного браузера; пусто — только Telegram Mini App |
-| `GEO_DEFAULT_FIAT` | `1` | Валюта по умолчанию по IP: KZ → KZT, KG → KGS, остальные → RUB |
+| `APP_NAME` | `ShadowEchange` | Название сервиса (необязательно — есть значение по умолчанию) |
+| `SECRET_KEY` | случайная строка | Подпись сессий Flask; если пусто — создаётся `/data/secret.key` |
+| `ADMIN_PASSWORD` | свой пароль | Пароль админки при первой инициализации БД |
+| `BOT_TOKEN` | из @BotFather | Запуск Telegram-бота |
+| `BOT_USERNAME` | `my_bot` | Ссылки на бота и кнопка Mini App |
+| `WEBAPP_URL` | `https://домен/mini` | HTTPS-адрес Mini App |
+| `APP_BASE_URL` | `https://домен` | Абсолютные ссылки в уведомлениях и админке |
 
-Остальные (`FEE_PERCENT`, `QUOTE_TTL_MINUTES`, `MIN_ORDER_USD`, `MAX_ORDER_USD`, `OPERATOR_NAME`, `ADMIN_TELEGRAM_ID`, `SUPPORT_*`, `RATE_*`) описаны в `.env.example`; значения по умолчанию подходят для старта. `PORT` на хостингах задаёт платформа, `HOST` в образе уже `0.0.0.0`.
+Опционально (только если реально нужно): `ADMIN_TELEGRAM_ID`, `ADMIN_LOGIN` (по умолчанию `admin`), `PRIVATE_SITE=1` + `ACCESS_PASSWORD`, `SUPPORT_TELEGRAM`/`SUPPORT_EMAIL`, `APP_NAME`, `FEE_PERCENT`, `QUOTE_TTL_MINUTES`, `MIN_ORDER_USD`, `MAX_ORDER_USD`, `OPERATOR_NAME`, `GEO_DEFAULT_FIAT=0`, `SERPAPI_KEY`, `RATE_*`. Все они необязательны — полный список с комментариями в `.env.example`. `HOST` и `PORT` на хостинге задаёт платформа (или `Dockerfile`).
 
 ### Закрытый доступ и валюта по умолчанию по IP
 
@@ -157,7 +153,7 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 
 1. Загрузите репозиторий в GitHub/GitLab.
 2. Render → **New → Blueprint** → выберите репозиторий: Render прочитает `render.yaml`.
-3. На шаге создания заполните `ADMIN_PASSWORD` и, если нужно, `BOT_TOKEN`, `BOT_USERNAME`, `WEBAPP_URL`, `APP_BASE_URL` (можно оставить пустыми и задать позже в **Environment**).
+3. На шаге создания заполните только `ADMIN_PASSWORD`. После деплоя откройте **Environment** и добавьте по мере готовности `BOT_TOKEN`, `BOT_USERNAME`, `WEBAPP_URL=https://<домен>/mini`, `APP_BASE_URL=https://<домен>` (и при необходимости `ACCESS_PASSWORD`, `ADMIN_TELEGRAM_ID`).
 4. Дождитесь деплоя и откройте `https://<имя>.onrender.com/healthz` — должен прийти `{"ok": true, ...}`.
 
 Ограничения Free: постоянный диск недоступен (закомментированный блок `disk` в `render.yaml` — для платного тарифа), сервис засыпает после ~15 минут без HTTP-запросов. Пока он спит, бот офлайн.
@@ -170,7 +166,7 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 2. Builder: **Dockerfile** (`Dockerfile` в корне). Exposed port: **8000**, protocol HTTP, path `/`.
 3. Instance type: **Free** (512 MB RAM, 0.1 vCPU; регион Frankfurt или Washington, D.C.).
 4. Health check: HTTP, path `/healthz`.
-5. Environment variables — как в таблице выше (`SHADOW_INSTANCE_DIR=/data`, `COOKIE_SECURE=1`, ...).
+5. Environment variables — минимальный набор из таблицы выше (`SECRET_KEY`, `ADMIN_PASSWORD`, `BOT_TOKEN`, `BOT_USERNAME`, `WEBAPP_URL`, `APP_BASE_URL`). `COOKIE_SECURE=1` и `SHADOW_INSTANCE_DIR=/data` уже зашиты в `Dockerfile`.
 6. Deploy.
 
 Ограничения Free: один бесплатный веб-сервис на организацию, тома (volumes) не поддерживаются — диск эфемерный; без трафика сервис масштабируется до нуля через 1 час, бот в это время офлайн.
@@ -180,7 +176,7 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 В репозитории лежит `railway.json`: сборка из `Dockerfile`, запуск `python start.py`, health check `/healthz`, 1 реплика.
 
 1. Railway → **New Project → Deploy from GitHub repo**, выберите репозиторий.
-2. В **Variables** задайте переменные из таблицы (`SHADOW_INSTANCE_DIR=/data`, `COOKIE_SECURE=1`, `SECRET_KEY`, `ADMIN_PASSWORD`, ...). `PORT` Railway подставляет сам.
+2. В **Variables** задайте минимальный набор из таблицы (`SECRET_KEY`, `ADMIN_PASSWORD`, `BOT_TOKEN`, `BOT_USERNAME`, `WEBAPP_URL`, `APP_BASE_URL`). `PORT`, `COOKIE_SECURE=1` и `SHADOW_INSTANCE_DIR=/data` уже заданы в образе.
 3. Чтобы данные пережили перезапуск, добавьте Volume (на Free-плане доступен один том 0.5 ГБ) и смонтируйте его в `/data`.
 4. Settings → Networking → **Generate Domain** (или свой домен), затем пропишите `APP_BASE_URL` и `WEBAPP_URL`.
 
@@ -191,7 +187,7 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 1. Загрузите репозиторий в Git.
 2. В Hostless создайте приложение, выберите Docker и этот репозиторий — `hostless.yaml` задаёт сборку, health check `/healthz` и одну реплику.
 3. Прикрепите диск с путём `/data` — иначе SQLite, чеки и секреты пропадут после перезапуска (корневая ФС только для чтения).
-4. Задайте переменные из таблицы выше (`SHADOW_INSTANCE_DIR=/data`, `COOKIE_SECURE=1`, ...).
+4. Задайте минимальный набор из таблицы выше (`SECRET_KEY`, `ADMIN_PASSWORD`, `BOT_TOKEN`, `BOT_USERNAME`, `WEBAPP_URL`, `APP_BASE_URL`); `SHADOW_INSTANCE_DIR=/data` и `COOKIE_SECURE=1` уже зашиты в `Dockerfile`. Лишние переменные из старой настройки можно удалить — приложение работает на значениях по умолчанию из `config.py`.
 5. После деплоя откройте `/admin`, смените пароль и сохраните адреса кошельков.
 
 > **Если деплой падает с «Failed to validate hostless file».** Hostless проверяет `hostless.yaml` на каждом деплое и требует, чтобы `max_cpu`/`max_memory` укладывались в ресурсы тарифа: резерв считается как `max_cpu × max_replicas` и `max_memory × max_replicas`. У Free-плана это **0.3 vCPU и 512 MiB RAM** (платный Lite за $5 — 1 vCPU и 1 GiB). Поэтому в файле стоит `max_cpu: 0.1`, `max_memory: 256`, `min_replicas: 1`, `max_replicas: 1`: `max_cpu: 0.3` занимал бы 100% квоты Free («0.3 of 0.3»), а `0.1` оставляет запас под другие сервисы. Точную причину ошибки показывает кнопка **Details** у деплоя и логи шага `hostless.yaml`. Apps на Hostless не засыпают — в отличие от Render/Railway/Koyeb Free.

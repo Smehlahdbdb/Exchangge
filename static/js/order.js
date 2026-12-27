@@ -31,7 +31,7 @@
      ====================================================================== */
   function initCreate(form) {
     var prefill = Object.assign(
-      { direction: 'sell', asset: 'USDT', fiat: '', amount: '100', network: 'TRC20', receive_asset: 'BTC', receive_network: 'Bitcoin' },
+      { direction: 'swap', asset: 'USDT', fiat: '', amount: '100', network: 'TRC20', receive_asset: 'BTC', receive_network: 'Bitcoin' },
       window.__PREFILL__ || {}
     );
     var $ = function (sel) { return form.querySelector(sel); };

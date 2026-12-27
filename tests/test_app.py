@@ -187,6 +187,28 @@ class PublicPagesTest(AppTestCase):
                 self.assertEqual(r.status_code, 200, path)
                 self.assertIn("ShadowEchange", r.get_data(as_text=True))
 
+    def test_default_tab_is_crypto_swap(self):
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn('"direction": "swap"', html)
+        self.assertIn('"asset": "USDT"', html)
+        self.assertIn('"receive_asset": "BTC"', html)
+        self.assertIn('class="dir-tab is-active" data-direction-btn="swap"', html)
+        self.assertNotIn('class="dir-tab is-active" data-direction-btn="sell"', html)
+
+        mini = self.client.get("/mini").get_data(as_text=True)
+        self.assertIn('"direction": "swap"', mini)
+        self.assertIn('class="dir-tab is-active" data-direction-btn="swap"', mini)
+
+        # Явный direction сохраняется (сайт, старые ссылки).
+        explicit = self.client.get("/?direction=sell").get_data(as_text=True)
+        self.assertIn('"direction": "sell"', explicit)
+        self.assertIn('class="dir-tab is-active" data-direction-btn="sell"', explicit)
+
+        # /order/new без direction — по-прежнему шаг реквизитов (продажа).
+        step2 = self.client.get("/order/new?asset=USDT&fiat=RUB&amount=100")
+        self.assertEqual(step2.status_code, 200)
+        self.assertIn('"direction": "sell"', step2.get_data(as_text=True))
+
     def test_order_new_prefill_and_invalid_params(self):
         r = self.client.get("/order/new?direction=buy&asset=BTC&fiat=KZT&network=Bitcoin&amount=50000")
         html = r.get_data(as_text=True)

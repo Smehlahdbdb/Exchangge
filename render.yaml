@@ -7,6 +7,9 @@
 #   • пока сервис спит, Telegram-бот (long polling) офлайн.
 # SQLite, чеки, секреты и настройки из админки живут до перезапуска/редеплоя.
 # Для постоянного хранения подключите платный диск (см. закомментированный блок ниже).
+#
+# HOST, PORT, COOKIE_SECURE=1 и SHADOW_INSTANCE_DIR=/data уже зашиты в Dockerfile,
+# остальные настройки по умолчанию — в config.py. Здесь только самое нужное.
 services:
   - type: web
     name: shadowechange
@@ -19,26 +22,13 @@ services:
     envVars:
       - key: APP_NAME
         value: ShadowEchange
-      - key: SHADOW_INSTANCE_DIR
-        value: /data
-      - key: COOKIE_SECURE
-        value: "1"
       - key: SECRET_KEY
         generateValue: true
-      - key: ADMIN_LOGIN
-        value: admin
-      # Значения ниже Render спросит при создании сервиса; можно оставить пустыми
-      # и заполнить позже в Dashboard → Environment.
       - key: ADMIN_PASSWORD
         sync: false
-      - key: BOT_TOKEN
-        sync: false
-      - key: BOT_USERNAME
-        sync: false
-      - key: WEBAPP_URL
-        sync: false
-      - key: APP_BASE_URL
-        sync: false
+      # Остальное добавьте позже в Dashboard → Environment, когда будет известен домен:
+      # BOT_TOKEN, BOT_USERNAME, ADMIN_TELEGRAM_ID, WEBAPP_URL=https://<домен>/mini,
+      # APP_BASE_URL=https://<домен>, PRIVATE_SITE=1, ACCESS_PASSWORD.
     # Постоянный диск доступен только на платных инстансах Render:
     # disk:
     #   name: shadow-data

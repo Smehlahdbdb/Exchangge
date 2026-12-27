@@ -328,9 +328,9 @@ def create_app(test_config=None):
     def mini_app():
         return index()
 
-    def _order_prefill():
+    def _order_prefill(default_direction="swap"):
         args = request.args
-        direction = args.get("direction") if args.get("direction") in DIRECTIONS else "sell"
+        direction = args.get("direction") if args.get("direction") in DIRECTIONS else default_direction
         asset = (args.get("asset") or "USDT").upper()
         if asset not in CRYPTO:
             asset = "USDT"
@@ -366,7 +366,7 @@ def create_app(test_config=None):
 
     @app.route("/order/new")
     def order_new():
-        prefill = _order_prefill()
+        prefill = _order_prefill(default_direction="sell")
         if prefill["direction"] != "swap" and not prefill["fiat"]:
             return redirect(url_for("index"))
         return render_template("order_new.html", prefill=prefill, active_page="order", compact=False)
