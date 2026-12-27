@@ -109,6 +109,12 @@ def create_app(test_config=None):
         webapp_url = (app.config.get("WEBAPP_URL") or "").rstrip("/")
         app_name = config.clean_app_name(config.APP_NAME)
         brand_main, brand_accent = config.split_brand_name(app_name)
+        # Если название состоит из нескольких слов, сохраняем пробел между частями логотипа:
+        # «SilentSink Swap» -> SilentSink + « Swap», «Nova Exchange» -> Nova + « Exchange».
+        if brand_accent and brand_main:
+            idx = app_name.find(brand_accent, len(brand_main))
+            if idx > 0 and app_name[idx - 1].isspace():
+                brand_accent = " " + brand_accent
         return {
             "app_name": app_name,
             "brand_main": brand_main,

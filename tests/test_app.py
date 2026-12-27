@@ -1304,7 +1304,7 @@ class BrandingTest(AppTestCase):
             html = r.get_data(as_text=True)
             self.assertIn("<title>Обмен — Nova Exchange</title>", html)
             self.assertIn('<meta property="og:title" content="Nova Exchange — курс на экране">', html)
-            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', html)
+            self.assertIn('<span class="brand-word">Nova<em> Exchange</em></span>', html)
             self.assertNotIn("SilentSink Swap", html)
 
             page = self.client.get("/rules").get_data(as_text=True)
@@ -1313,14 +1313,14 @@ class BrandingTest(AppTestCase):
 
             login = self.client.get("/admin/login").get_data(as_text=True)
             self.assertIn("<title>Вход администратора · Nova Exchange</title>", login)
-            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', login)
+            self.assertIn('<span class="brand-word">Nova<em> Exchange</em></span>', login)
             self.assertIn("Nova Exchange Admin", login)
             self.assertNotIn("SilentSink Swap", login)
 
             self.login_admin()
             admin_page = self.client.get("/admin").get_data(as_text=True)
             self.assertIn("NOVA EXCHANGE · ADMIN", admin_page)
-            self.assertIn('<span class="brand-word">Nova<em>Exchange</em></span>', admin_page)
+            self.assertIn('<span class="brand-word">Nova<em> Exchange</em></span>', admin_page)
             self.assertNotIn("SilentSink Swap", admin_page)
 
             self.assertEqual(self.client.get("/healthz").get_json()["app"], "Nova Exchange")
