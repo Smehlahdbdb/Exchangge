@@ -139,8 +139,17 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 | `BOT_TOKEN`, `BOT_USERNAME` | из @BotFather | Запуск бота и ссылки на него |
 | `WEBAPP_URL` | `https://домен/mini` | Кнопка Mini App в боте и ссылка в шапке |
 | `APP_BASE_URL` | `https://домен` | Абсолютные ссылки в уведомлениях и админ-фиде |
+| `PRIVATE_SITE` | `1` | Закрывает сайт и API: только Telegram Mini App и/или пароль (см. ниже) |
+| `ACCESS_PASSWORD` | свой пароль | Вход на закрытый сайт из обычного браузера; пусто — только Telegram Mini App |
+| `GEO_DEFAULT_FIAT` | `1` | Валюта по умолчанию по IP: KZ → KZT, KG → KGS, остальные → RUB |
 
 Остальные (`FEE_PERCENT`, `QUOTE_TTL_MINUTES`, `MIN_ORDER_USD`, `MAX_ORDER_USD`, `OPERATOR_NAME`, `ADMIN_TELEGRAM_ID`, `SUPPORT_*`, `RATE_*`) описаны в `.env.example`; значения по умолчанию подходят для старта. `PORT` на хостингах задаёт платформа, `HOST` в образе уже `0.0.0.0`.
+
+### Закрытый доступ и валюта по умолчанию по IP
+
+- **`PRIVATE_SITE=1`** — сайт, форма обмена, котировки и API закрываются для посторонних. Открыть обмен можно только из Telegram Mini App (вход по подписанному `initData` выполняется автоматически) или по паролю `ACCESS_PASSWORD` на странице входа. `/admin` защищён своей авторизацией, `/healthz` открыт для мониторинга, а ссылки на конкретные заявки `/order/<токен>` работают как секретные capability-ссылки. Если `ACCESS_PASSWORD` не задан — вход только через Telegram Mini App.
+- Домен и адрес Mini App нельзя полностью скрыть от пользователя: их показывает адресная строка браузера/WebView и сертификат HTTPS. Но в интерфейсе ссылки и домен не выводятся (кнопка Mini App в боте и «Скопировать ссылку» в заявке не показывают URL), `Referrer-Policy: no-referrer` не передаёт домен наружу, а `PRIVATE_SITE=1` не пускает посторонних в сам обмен.
+- **Валюта по умолчанию** выбирается на сервере по IP клиента через `ipwho.is` (без ключа, таймаут 2 с, кэш 6 ч): Казахстан → `KZT`, Кыргызстан → `KGS`, Россия, Европа, VPN, неизвестные IP и ошибки lookup → `RUB`. Явный параметр `?fiat=...` всегда важнее. Отключить внешний lookup: `GEO_DEFAULT_FIAT=0` (тогда всегда `RUB`).
 
 ### Render (Blueprint, `render.yaml`)
 
@@ -185,7 +194,9 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 4. Задайте переменные из таблицы выше (`SHADOW_INSTANCE_DIR=/data`, `COOKIE_SECURE=1`, ...).
 5. После деплоя откройте `/admin`, смените пароль и сохраните адреса кошельков.
 
-> **Если деплой падает с «Failed to validate hostless file».** Hostless проверяет `hostless.yaml` на каждом деплое и требует, чтобы `max_cpu`/`max_memory` укладывались в ресурсы тарифа: резерв считается как `max_cpu × max_replicas` и `max_memory × max_replicas`. У Free-плана это **0.3 vCPU и 512 MiB RAM** (0.8 vCPU и 1 GiB — уже платный Lite за $5). Поэтому в файле стоит `max_cpu: 0.3`, `max_memory: 512`, `min_replicas: 1`, `max_replicas: 1`; не поднимайте `max_cpu` выше 0.3 на Free. Точную причину ошибки показывает кнопка **Details** у деплоя и логи шага `hostless.yaml`. Apps на Hostless не засыпают — в отличие от Render/Railway/Koyeb Free.
+> **Если деплой падает с «Failed to validate hostless file».** Hostless проверяет `hostless.yaml` на каждом деплое и требует, чтобы `max_cpu`/`max_memory` укладывались в ресурсы тарифа: резерв считается как `max_cpu × max_replicas` и `max_memory × max_replicas`. У Free-плана это **0.3 vCPU и 512 MiB RAM** (платный Lite за $5 — 1 vCPU и 1 GiB). Поэтому в файле стоит `max_cpu: 0.1`, `max_memory: 256`, `min_replicas: 1`, `max_replicas: 1`: `max_cpu: 0.3` занимал бы 100% квоты Free («0.3 of 0.3»), а `0.1` оставляет запас под другие сервисы. Точную причину ошибки показывает кнопка **Details** у деплоя и логи шага `hostless.yaml`. Apps на Hostless не засыпают — в отличие от Render/Railway/Koyeb Free.
+>
+> **Почему «Your account uses 100% of the Free plan's vCPU».** Это не расход трафика за секунды, а резерв по конфигурации: Hostless считает `max_cpu × max_replicas`. При `max_cpu: 0.3` и одной реплике приложение резервирует все 0.3 vCPU бесплатного плана, поэтому любая другая конфигурация уже не помещается. С `max_cpu: 0.1` будет занято 0.1 из 0.3 vCPU.
 
 ### Локальная проверка Docker
 

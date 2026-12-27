@@ -183,6 +183,15 @@ OPERATOR_NAME = env_str("OPERATOR_NAME", APP_NAME).strip() or APP_NAME
 COOKIE_SECURE = env_bool("COOKIE_SECURE", False)
 MAX_RECEIPT_MB = env_int("MAX_RECEIPT_MB", 5, minimum=1, maximum=15)
 
+# Закрытый доступ: сайт и API только для Telegram Mini App и/или по паролю.
+PRIVATE_SITE = env_bool("PRIVATE_SITE", False)
+ACCESS_PASSWORD = env_str("ACCESS_PASSWORD", "")
+
+# Валюта по умолчанию по IP: KZ -> KZT, KG -> KGS, остальные (Россия, Европа, VPN, неизвестные) -> RUB.
+GEO_DEFAULT_FIAT = env_bool("GEO_DEFAULT_FIAT", True)
+GEOIP_LOOKUP_URL = env_str("GEOIP_LOOKUP_URL", "https://ipwho.is/{ip}")
+GEOIP_TIMEOUT = env_int("GEOIP_TIMEOUT", 2, minimum=1, maximum=10)
+
 
 def get_or_create_secret_key(instance_dir=None):
     """Возвращает SECRET_KEY из окружения либо стабильный локальный ключ."""

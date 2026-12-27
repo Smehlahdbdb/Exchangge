@@ -10,10 +10,12 @@ import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 import app as app_module
 import config
 import database
+import geo
 import notifications
 import orders
 import rates
@@ -158,7 +160,7 @@ class PublicPagesTest(AppTestCase):
         self.assertIn("Продать криптовалюту", html)
         self.assertIn("Купить криптовалюту", html)
         self.assertIn("Крипто-обмен", html)
-        self.assertIn("Валюта", html)
+        self.assertIn('name="fiat" value="RUB"', html)
         self.assertIn("Список валют", html)
         self.assertIn("Живой курс", html)
         self.assertIn("15 мин", html)
@@ -1399,6 +1401,162 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.resolve_instance_dir("   ", base), Path(base) / "instance")
         self.assertEqual(config.resolve_instance_dir(None, base), Path(base) / "instance")
         self.assertEqual(config.resolve_instance_dir("/var/shadow", base), Path("/var/shadow").resolve())
+
+
+class GeoDefaultTest(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        geo.clear_cache()
+        self.addCleanup(geo.clear_cache)
+
+    def prefill_fiat(self, resp):
+        html = resp.get_data(as_text=True)
+        match = re.search(r"window\.__PREFILL__ = (\{.*?\});", html)
+        self.assertIsNotNone(match)
+        return json.loads(match.group(1))["fiat"]
+
+    def test_default_fiat_by_country(self):
+        cases = [
+            ("KZ", "KZT", "178.89.0.1"),
+            ("KG", "KGS", "8.8.8.8"),
+            ("DE", "RUB", "1.1.1.1"),
+            (None, "RUB", "2.2.2.2"),
+        ]
+        for country, expected, ip in cases:
+            with self.subTest(country=country):
+                with mock.patch.object(geo, "lookup_country", return_value=country) as lookup:
+                    resp = self.client.get("/", headers={"X-Forwarded-For": ip})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(self.prefill_fiat(resp), expected)
+                lookup.assert_called_once_with(ip)
+
+    def test_explicit_fiat_overrides_ip_default(self):
+        with mock.patch.object(geo, "lookup_country", return_value="KZ") as lookup:
+            resp = self.client.get("/?fiat=RUB", headers={"X-Forwarded-For": "178.89.0.1"})
+        self.assertEqual(self.prefill_fiat(resp), "RUB")
+        lookup.assert_not_called()
+
+        with mock.patch.object(geo, "lookup_country", return_value="KZ") as lookup:
+            resp = self.client.get("/?fiat=KGS", headers={"X-Forwarded-For": "178.89.0.1"})
+        self.assertEqual(self.prefill_fiat(resp), "KGS")
+        lookup.assert_not_called()
+
+    def test_forwarded_header_priority(self):
+        with mock.patch.object(geo, "lookup_country", return_value="KZ") as lookup:
+            self.client.get("/", headers={"CF-Connecting-IP": "178.89.0.10", "X-Forwarded-For": "8.8.8.8"})
+        lookup.assert_called_once_with("178.89.0.10")
+
+    def test_lookup_country_private_ips_and_errors(self):
+        with mock.patch.object(geo.requests, "get") as get:
+            self.assertIsNone(geo.lookup_country("127.0.0.1"))
+            self.assertIsNone(geo.lookup_country("192.168.1.5"))
+            self.assertEqual(geo.default_fiat_for_ip("10.0.0.1"), "RUB")
+            get.assert_not_called()
+
+        geo.clear_cache()
+        with mock.patch.object(geo.requests, "get", side_effect=geo.requests.Timeout("timed out")):
+            self.assertIsNone(geo.lookup_country("8.8.8.8"))
+            self.assertEqual(geo.default_fiat_for_ip("8.8.4.4"), "RUB")
+
+    def test_lookup_country_caches_result(self):
+        response = mock.Mock(ok=True)
+        response.json.return_value = {"success": True, "country_code": "KZ"}
+        with mock.patch.object(geo.requests, "get", return_value=response) as get:
+            self.assertEqual(geo.lookup_country("178.89.0.1"), "KZ")
+            self.assertEqual(geo.lookup_country("178.89.0.1"), "KZ")
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(geo.fiat_for_country("kz"), "KZT")
+        self.assertEqual(geo.fiat_for_country("KG"), "KGS")
+        self.assertEqual(geo.fiat_for_country("EU"), "RUB")
+
+
+class PrivateSiteTest(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app.config["PRIVATE_SITE"] = True
+        self.app.config["ACCESS_PASSWORD"] = ""
+        self.addCleanup(security.reset_login_failures, "site:127.0.0.1")
+
+    def tg_headers(self, user=None):
+        return {"X-Telegram-Init-Data": sign_init_data(user or TG_USER, BOT_TOKEN)}
+
+    def test_gate_blocks_pages_and_api(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("Доступ к обмену открыт только", html)
+        self.assertNotIn("Обмен фиата и криптовалюты", html)
+        self.assertNotIn('name="password"', html)
+        self.assertNotIn("data-order-create", html)
+
+        rates_resp = self.client.get("/api/rates")
+        self.assertEqual(rates_resp.status_code, 401)
+        self.assertEqual(rates_resp.get_json()["error"]["code"], "access_denied")
+        self.assertEqual(self.client.post("/api/quote", data={"direction": "sell"}).status_code, 401)
+
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
+        self.assertEqual(self.client.get("/admin/login").status_code, 200)
+        self.assertEqual(self.client.get("/static/css/style.css").status_code, 200)
+        # Ссылки-токены на заявки остаются доступны как capability URL.
+        self.assertEqual(self.client.get("/order/missing-token").status_code, 404)
+        self.assertEqual(self.client.get("/api/orders/missing-token").status_code, 404)
+        # /order/new — часть закрытого приложения.
+        gated_new = self.client.get("/order/new?direction=sell&fiat=RUB")
+        self.assertIn("Доступ к обмену открыт только", gated_new.get_data(as_text=True))
+
+    def test_init_data_grants_access(self):
+        self.assertEqual(self.client.get("/api/rates").status_code, 401)
+        bad = {"X-Telegram-Init-Data": "auth_date=1&user=%7B%7D&hash=bad"}
+        self.assertEqual(self.client.get("/api/rates", headers=bad).status_code, 401)
+        self.assertEqual(self.client.get("/api/rates", headers=self.tg_headers()).status_code, 200)
+
+        access = self.client.post("/api/webapp/access", headers=self.tg_headers())
+        self.assertEqual(access.status_code, 200)
+        self.assertTrue(access.get_json()["ok"])
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        self.assertIn("Обмен фиата и криптовалюты", html)
+        self.assertNotIn("Доступ к обмену открыт только", html)
+        self.assertEqual(self.client.get("/api/rates").status_code, 200)
+
+        denied = self.client.post("/api/webapp/access", headers=bad)
+        self.assertEqual(denied.status_code, 401)
+
+    def test_password_unlock(self):
+        self.app.config["ACCESS_PASSWORD"] = "open-sesame"
+        gate = self.client.get("/").get_data(as_text=True)
+        self.assertIn('name="password"', gate)
+        token = csrf_from_html(gate)
+        wrong = self.client.post("/unlock", data={"csrf_token": token, "password": "wrong", "next": "/"})
+        self.assertEqual(wrong.status_code, 403)
+        self.assertIn("Неверный пароль", wrong.get_data(as_text=True))
+        self.assertEqual(self.client.get("/api/rates").status_code, 401)
+
+        security.reset_login_failures("site:127.0.0.1")
+        token = csrf_from_html(self.client.get("/").get_data(as_text=True))
+        good = self.client.post(
+            "/unlock", data={"csrf_token": token, "password": "open-sesame", "next": "/terms"},
+            follow_redirects=False,
+        )
+        self.assertEqual(good.status_code, 302)
+        self.assertTrue(good.headers["Location"].endswith("/terms"))
+        self.assertIn("Условия", self.client.get("/terms").get_data(as_text=True))
+        self.assertEqual(self.client.get("/api/rates").status_code, 200)
+
+    def test_admin_login_works_without_site_access(self):
+        self.login_admin()
+        self.assertEqual(self.client.get("/admin").status_code, 200)
+
+    def test_order_page_hides_link_text(self):
+        self.client.post("/api/webapp/access", headers=self.tg_headers())
+        self.refresh_csrf()
+        data = self.create_order(self.sell_payload())
+        self.app.config["BOT_USERNAME"] = ""
+        html = self.client.get(f"/order/{data['token']}").get_data(as_text=True)
+        self.assertIn("Скопировать ссылку", html)
+        self.assertNotIn('id="orderLink"', html)
+        self.assertIn('data-copy="http://localhost/order/' + data["token"] + '"', html)
 
 
 if __name__ == "__main__":

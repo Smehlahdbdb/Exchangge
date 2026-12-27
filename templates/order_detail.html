@@ -496,11 +496,8 @@
         <a class="btn btn-outline btn-sm btn-block" href="{{ tg_link }}">Привязать Telegram <span aria-hidden="true">→</span></a>
         {% else %}
         <h3>Сохраните ссылку на заявку</h3>
-        <p class="side-text">Ссылка содержит секретный токен — не публикуйте её. По ней можно вернуться к статусу и истории в любой момент.</p>
-        <div class="copy-field copy-field-sm">
-          <code id="orderLink">{{ share_url }}</code>
-          <button type="button" class="btn btn-ghost btn-xs" data-copy-target="#orderLink">Копировать</button>
-        </div>
+        <p class="side-text">Ссылка содержит секретный токен — не публикуйте её. Скопируйте её, чтобы вернуться к статусу и истории в любой момент.</p>
+        <button type="button" class="btn btn-outline btn-sm btn-block" data-copy="{{ share_url }}">Скопировать ссылку</button>
         {% endif %}
       </div>
 

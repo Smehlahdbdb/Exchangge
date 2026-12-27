@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """ShadowEchange — веб-сайт, API и Telegram Mini App (Flask)."""
 
+import hmac
 import json
 import logging
 import mimetypes
@@ -18,6 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
 import database
+import geo
 import notifications
 import orders
 import pricing
@@ -65,6 +67,8 @@ def create_app(test_config=None):
         SUPPORT_TELEGRAM=config.SUPPORT_TELEGRAM,
         OPERATOR_NAME=config.OPERATOR_NAME,
         QUOTE_TTL_MINUTES=config.QUOTE_TTL_MINUTES,
+        PRIVATE_SITE=config.PRIVATE_SITE,
+        ACCESS_PASSWORD=config.ACCESS_PASSWORD,
         TG_INIT_MAX_AGE=86400,
         TESTING=False,
     )
@@ -189,12 +193,55 @@ def create_app(test_config=None):
         return jsonify(payload), error.status_code
 
     # ------------------------------------------------------------------
+    # Закрытый доступ (PRIVATE_SITE): Telegram Mini App и/или пароль
+    # ------------------------------------------------------------------
+    def site_access_granted():
+        if security.is_admin():
+            return True
+        if session.get("site_access") in ("telegram", "password"):
+            return True
+        return bool(security.optional_telegram_user())
+
+    def private_allowed():
+        endpoint = request.endpoint or ""
+        if endpoint in ("static", "healthz", "unlock", "api_webapp_access"):
+            return True
+        path = request.path
+        if path.startswith("/admin"):
+            return True
+        if path.startswith("/api/webapp/"):
+            return True
+        # Ссылки на заявки — это capability URL с секретным токеном.
+        if path.startswith("/order/") and path != "/order/new":
+            return True
+        if path.startswith("/api/orders/") and path != "/api/orders/":
+            return True
+        return False
+
+    def private_denied():
+        if request.path.startswith("/api/") or request.is_json:
+            return jsonify(ok=False, error={"code": "access_denied", "message": "Доступ ограничен."}), 401
+        if request.method == "GET":
+            next_url = request.path
+            if request.query_string:
+                next_url += "?" + request.query_string.decode("utf-8", "ignore")
+            return render_template(
+                "access_gate.html",
+                next_url=next_url,
+                password_enabled=bool(app.config.get("ACCESS_PASSWORD")),
+                error="",
+            )
+        abort(403)
+
+    # ------------------------------------------------------------------
     # Хуки и фильтры
     # ------------------------------------------------------------------
     @app.before_request
     def before_request():
         if request.endpoint == "static":
             return None
+        if app.config.get("PRIVATE_SITE") and not private_allowed() and not site_access_granted():
+            return private_denied()
         security.get_csrf_token()
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             # Mini App авторизуется подписанным initData, а не cookie-сессией.
@@ -210,7 +257,7 @@ def create_app(test_config=None):
     @app.after_request
     def add_security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if request.path.startswith(("/api/", "/admin", "/order/", "/orders")):
             response.headers["Cache-Control"] = "no-store"
@@ -287,9 +334,12 @@ def create_app(test_config=None):
         asset = (args.get("asset") or "USDT").upper()
         if asset not in CRYPTO:
             asset = "USDT"
-        fiat = (args.get("fiat") or "").upper()
+        raw_fiat = (args.get("fiat") or "").upper()
+        fiat = raw_fiat
         if fiat and fiat not in FIATS:
             fiat = ""
+        if not raw_fiat:
+            fiat = geo.default_fiat_for_request()
         network = args.get("network") or CRYPTO[asset]["networks"][0]
         if network not in CRYPTO[asset]["networks"]:
             network = CRYPTO[asset]["networks"][0]
@@ -373,6 +423,38 @@ def create_app(test_config=None):
     def healthz():
         snap = snapshot()
         return jsonify(ok=True, app=config.APP_NAME, rates_updated_at=snap.get("updated_at"))
+
+    @app.route("/unlock", methods=["GET", "POST"])
+    def unlock():
+        if not app.config.get("PRIVATE_SITE"):
+            return redirect(url_for("index"))
+        next_url = security.safe_next_url(request.values.get("next") or "") or "/"
+        if request.method == "GET" and site_access_granted():
+            return redirect(next_url)
+        password_enabled = bool(app.config.get("ACCESS_PASSWORD"))
+        error = ""
+        status = 200
+        if request.method == "POST":
+            key = "site:" + security.client_ip()
+            if security.login_rate_limited(key):
+                error = "Слишком много попыток. Попробуйте через несколько минут."
+                status = 429
+            elif not password_enabled:
+                error = "Вход по паролю не настроен. Откройте Mini App из Telegram-бота."
+                status = 403
+            elif hmac.compare_digest(request.form.get("password") or "", app.config["ACCESS_PASSWORD"]):
+                security.reset_login_failures(key)
+                session["site_access"] = "password"
+                session.permanent = True
+                session.modified = True
+                return redirect(next_url)
+            else:
+                security.record_login_failure(key)
+                error = "Неверный пароль."
+                status = 403
+        return render_template(
+            "access_gate.html", next_url=next_url, password_enabled=password_enabled, error=error,
+        ), status
 
     # ------------------------------------------------------------------
     # Публичный API
@@ -487,6 +569,19 @@ def create_app(test_config=None):
     # ------------------------------------------------------------------
     # Telegram Mini App API
     # ------------------------------------------------------------------
+    @app.route("/api/webapp/access", methods=["POST"])
+    def api_webapp_access():
+        if not app.config.get("PRIVATE_SITE"):
+            return jsonify(ok=True)
+        try:
+            security.require_telegram_user()
+        except security.TelegramAuthError as exc:
+            return jsonify(ok=False, error={"code": "telegram_auth", "message": str(exc)}), 401
+        session["site_access"] = "telegram"
+        session.permanent = True
+        session.modified = True
+        return jsonify(ok=True)
+
     @app.route("/api/webapp/me")
     def api_webapp_me():
         user = security.require_telegram_user()

@@ -6,13 +6,14 @@ dockerfile_path: "./Dockerfile"
 start_command: "python start.py"
 
 # Бесплатный план Hostless: 0.3 vCPU и 512 MiB RAM на весь аккаунт.
-# Hostless резервирует max_cpu × max_replicas и max_memory × max_replicas,
-# поэтому max_cpu не может быть больше 0.3 — иначе "Failed to validate hostless file".
+# Hostless резервирует max_cpu × max_replicas и max_memory × max_replicas:
+# max_cpu: 0.3 занимал бы 100% квоты Free, поэтому берём 0.1 vCPU и 256 MiB —
+# остаётся запас под другие сервисы. Максимум на Free — 0.3 vCPU, 512 MiB.
 scaling:
   min_replicas: 1
   max_replicas: 1
-  max_cpu: 0.3
-  max_memory: 512
+  max_cpu: 0.1
+  max_memory: 256
 
 health_check:
   type: http
