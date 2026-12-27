@@ -184,6 +184,8 @@ $env:APP_NAME="Nova Exchange"; python scripts\render_bot_art.py
 4. Задайте переменные из таблицы выше (`SHADOW_INSTANCE_DIR=/data`, `COOKIE_SECURE=1`, ...).
 5. После деплоя откройте `/admin`, смените пароль и сохраните адреса кошельков.
 
+> **Если деплой падает с «Failed to validate hostless file».** Hostless проверяет `hostless.yaml` на каждом деплое и требует, чтобы `max_cpu`/`max_memory` укладывались в ресурсы тарифа: резерв считается как `max_cpu × max_replicas` и `max_memory × max_replicas`. У Free-плана это **0.3 vCPU и 512 MiB RAM** (0.8 vCPU и 1 GiB — уже платный Lite за $5). Поэтому в файле стоит `max_cpu: 0.3`, `max_memory: 512`, `min_replicas: 1`, `max_replicas: 1`; не поднимайте `max_cpu` выше 0.3 на Free. Точную причину ошибки показывает кнопка **Details** у деплоя и логи шага `hostless.yaml`. Apps на Hostless не засыпают — в отличие от Render/Railway/Koyeb Free.
+
 ### Локальная проверка Docker
 
 ```powershell
